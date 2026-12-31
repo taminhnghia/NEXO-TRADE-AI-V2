@@ -147,12 +147,14 @@
       ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
       ...(opts.headers || {}),
     };
-    const res = await fetch(url, {
+    let res;
+    try { res = await fetch(url, {
       ...opts,
       credentials: 'same-origin',
       headers,
       body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
     });
+    } catch { return { ok: false, status: 0, data: { message: 'Mất kết nối máy chủ. Vui lòng thử lại.' } }; }
     let data = {};
     try {
       data = await res.json();
@@ -259,6 +261,8 @@
   async function refreshStatus() {
     const r = await api('/api/auth/status');
     if (!r.ok) {
+      state.auth = null;
+      manageHeartbeat();
       state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
       setMsg(r.data?.message || 'Không kết nối được server API V5.9.2.', 'bad');
       updateButton();
@@ -292,6 +296,7 @@
       if (r.status === 401) {
         bearerToken = null;
         if (state.auth) state.auth.authenticated = false;
+        manageHeartbeat();
       } else if (r.status === 503) {
         state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Neon' };
       }
@@ -528,7 +533,7 @@
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.2…' })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.3…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
       return;
     }
 
@@ -847,6 +852,12 @@
   }
 
   function render() {
+    const locked = state.auth?.authenticated !== true;
+    document.body.dataset.nexoAuth = locked ? 'locked' : 'unlocked';
+    for (const node of [document.querySelector('header'), document.querySelector('body > .layout')]) {
+      if (node) node.inert = locked;
+    }
+    if (locked) state.open = true;
     const panel = document.getElementById('cloudSyncPanel');
     if (!panel) return;
     panel.hidden = !state.open;
@@ -895,10 +906,10 @@
 
     const panel = el(
       'section',
-      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V5.9.2' },
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V5.9.3' },
       [
         el('div', { class: 'nexo-cs-head' }, [
-          el('strong', { text: 'NEXO V5.9.2 · Cloud & BOT' }),
+          el('strong', { text: 'NEXO V5.9.3 · Cloud & BOT' }),
           el('button', {
             type: 'button',
             class: 'nexo-cs-btn',
@@ -917,7 +928,7 @@
     document.body.append(panel);
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.open) {
+      if (e.key === 'Escape' && state.open && state.auth?.authenticated) {
         state.open = false;
         render();
         btn.focus();
@@ -952,6 +963,8 @@
     });
 
     window.NexoCloud = {
+      isAuthenticated: () => state.auth?.authenticated === true,
+      canOpenNewOrders: () => state.auth?.authenticated === true && state.auth.canOpenNewOrders === true && !state.auth.authExpired48h && Number(state.auth.reauthDeadlineAt) > Date.now() + (window.NexoServerClockOffset || 0),
       refresh: () => refreshStatus(),
       open: () => {
         state.open = true;
@@ -960,10 +973,11 @@
       },
     };
 
+    render();
     refreshStatus();
     pollTimer = setInterval(() => {
       updateButton();
-      if (state.open && state.auth?.authenticated) {
+      if (state.auth?.authenticated) {
         pullSync(true);
       }
     }, 15_000);
