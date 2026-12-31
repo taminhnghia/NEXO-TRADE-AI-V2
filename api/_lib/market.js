@@ -95,3 +95,83 @@ export async function fetchPublicSnapshot(symbol = 'ZECUSDT', frame = '15m', min
 
   return { symbol: safeSymbol, frame: safeFrame, ms, quote, bars };
 }
+
+const orderFlowCache = new Map();
+const ORDERFLOW_CACHE_MS = 1500;
+
+export async function fetchOrderFlowSnapshot(symbol = 'ZECUSDT', depthLimit = 25, fillsLimit = 100) {
+  const safeSymbol = String(symbol || '').toUpperCase();
+  if (!ALLOWED_SYMBOLS.includes(safeSymbol)) {
+    const err = new Error('Cặp giao dịch không được hỗ trợ.');
+    err.status = 400;
+    err.code = 'INVALID_SYMBOL';
+    throw err;
+  }
+  const now = Date.now();
+  const cached = orderFlowCache.get(safeSymbol);
+  if (cached && now - cached.at < ORDERFLOW_CACHE_MS) {
+    return cached.data;
+  }
+
+  const limDepth = Math.min(50, Math.max(5, Math.round(Number(depthLimit) || 25)));
+  const limFills = Math.min(100, Math.max(10, Math.round(Number(fillsLimit) || 100)));
+
+  const obUrl = new URL('/api/v3/market/orderbook', BITGET_BASE);
+  obUrl.searchParams.set('category', 'USDT-FUTURES');
+  obUrl.searchParams.set('symbol', safeSymbol);
+  obUrl.searchParams.set('limit', String(limDepth));
+
+  const fillsUrl = new URL('/api/v3/market/fills', BITGET_BASE);
+  fillsUrl.searchParams.set('category', 'USDT-FUTURES');
+  fillsUrl.searchParams.set('symbol', safeSymbol);
+  fillsUrl.searchParams.set('limit', String(limFills));
+
+  const [obRes, fillsRes] = await Promise.all([
+    fetch(obUrl, { cache: 'no-store', signal: AbortSignal.timeout(6000) }),
+    fetch(fillsUrl, { cache: 'no-store', signal: AbortSignal.timeout(6000) }),
+  ]);
+
+  if (!obRes.ok) throw new Error(`Bitget orderbook HTTP ${obRes.status}`);
+  if (!fillsRes.ok) throw new Error(`Bitget fills HTTP ${fillsRes.status}`);
+
+  const [obJson, fillsJson] = await Promise.all([obRes.json(), fillsRes.json()]);
+  if (obJson.code !== '00000' || !obJson.data || !Array.isArray(obJson.data.a) || !Array.isArray(obJson.data.b)) {
+    throw new Error('Bitget orderbook không hợp lệ');
+  }
+  if (fillsJson.code !== '00000' || !Array.isArray(fillsJson.data)) {
+    throw new Error('Bitget fills không hợp lệ');
+  }
+
+  const cleanBook = (rows) =>
+    rows
+      .map((r) => [Number(r[0]), Number(r[1])])
+      .filter(([p, q]) => Number.isFinite(p) && p > 0 && Number.isFinite(q) && q >= 0);
+
+  const asks = cleanBook(obJson.data.a).sort((x, y) => x[0] - y[0]);
+  const bids = cleanBook(obJson.data.b).sort((x, y) => y[0] - x[0]);
+  const fills = fillsJson.data
+    .map((f) => ({
+      id: String(f.execId || f.tradeId || ''),
+      price: Number(f.price),
+      size: Number(f.size),
+      side: String(f.side || '').toLowerCase() === 'buy' ? 'buy' : 'sell',
+      ts: Number(f.ts),
+    }))
+    .filter((f) => Number.isFinite(f.price) && f.price > 0 && Number.isFinite(f.size) && f.size > 0 && Number.isFinite(f.ts))
+    .sort((x, y) => x.ts - y.ts);
+
+  const data = {
+    ok: true,
+    source: 'bitget-v3',
+    observed: true,
+    symbol: safeSymbol,
+    fetchedAt: now,
+    orderbookTs: Number(obJson.data.ts || obJson.requestTime || now),
+    fillsTs: Number(fillsJson.requestTime || now),
+    asks,
+    bids,
+    fills,
+  };
+  orderFlowCache.set(safeSymbol, { at: now, data });
+  return data;
+}

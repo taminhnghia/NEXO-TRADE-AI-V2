@@ -231,7 +231,7 @@
     const st = el('style', { id: 'nexoChartTradeStyles' });
     st.textContent = `
 #nexoCtOverlay{position:absolute;inset:0;pointer-events:none;z-index:8;overflow:hidden}
-.nexo-ct-line{position:absolute;left:0;right:72px;height:0;border-top:1.5px dashed transparent;pointer-events:none}
+.nexo-ct-line{position:absolute;left:0;right:var(--nexo-axis-w,56px);height:0;border-top:1.5px dashed transparent;pointer-events:none}
 .nexo-ct-line.entry{border-top-style:solid;border-top-color:#4f9cf9;pointer-events:auto;height:18px;margin-top:-9px;border-top-width:0;display:flex;align-items:center}
 .nexo-ct-line.entry::before{content:'';position:absolute;left:0;right:0;top:9px;border-top:1.5px solid #4f9cf9}
 .nexo-ct-line.tp{border-top-color:#26d68f;pointer-events:auto;height:16px;margin-top:-8px;border-top-width:0;cursor:ns-resize;touch-action:none}
@@ -249,15 +249,15 @@
 .nexo-ct-handle.tp{background:#0f3126ee;border:1px solid #26d68f;color:#9ef2db;margin-top:-1px}
 .nexo-ct-handle.sl{background:#341821ee;border:1px solid #ff6378;color:#ffb4c0;margin-top:-1px}
 .nexo-ct-axis{position:fixed;display:none}
-.nexo-ct-pill{position:absolute;right:1px;width:70px;text-align:right;padding:1px 4px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:3px;transform:translateY(-50%);pointer-events:none;white-space:nowrap;overflow:hidden}
+.nexo-ct-pill{position:absolute;right:0;width:var(--nexo-axis-w,56px);text-align:right;padding:1px 5px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:2px 0 0 2px;transform:translateY(-50%);pointer-events:none;white-space:nowrap;overflow:hidden;box-sizing:border-box}
 .nexo-ct-pill.entry{background:#1c4d89;color:#f0f7ff}
 .nexo-ct-pill.tp{background:#126946;color:#ecfff7}
 .nexo-ct-pill.sl{background:#922536;color:#fff0f2}
-.nexo-ct-pill.live{background:#13544e;color:#d6fff6;font-size:10px;line-height:1.15;padding:1px 4px;border:1px solid #49bfa8}
-.nexo-ct-countdown{position:absolute;right:1px;width:70px;text-align:right;padding:0 4px;height:14px;line-height:14px;font-size:9px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:0 0 3px 3px;background:#0d2d2be8;color:#a8e5d8;border:1px solid #2e6b64;border-top:0;pointer-events:none;white-space:nowrap}
+.nexo-ct-pill.live{background:#13544e;color:#d6fff6;font-size:10px;line-height:1.15;padding:1px 5px;border:1px solid #49bfa8;border-right:0}
+.nexo-ct-countdown{position:absolute;right:0;width:var(--nexo-axis-w,56px);text-align:right;padding:0 5px;height:13px;line-height:13px;font-size:9px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:0 0 0 2px;background:#0d2d2be8;color:#a8e5d8;border:1px solid #2e6b64;border-top:0;border-right:0;pointer-events:none;white-space:nowrap;box-sizing:border-box}
 .nexo-ct-countdown.warn{color:#f6cf78;border-color:#8a6a2a;background:#332612ee}
-.nexo-ch-line{position:absolute;left:0;right:72px;height:0;border-top:1px dashed #9fc0da80;pointer-events:none;z-index:6}
-.nexo-ch-pill{position:absolute;right:1px;width:70px;text-align:right;padding:1px 4px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:3px;transform:translateY(-50%);background:#2a3f54;color:#edf5ff;border:1px solid #597691;pointer-events:none;z-index:11;white-space:nowrap;overflow:hidden}
+.nexo-ch-line{position:absolute;left:0;right:var(--nexo-axis-w,56px);height:0;border-top:1px dashed #9fc0da80;pointer-events:none;z-index:6}
+.nexo-ch-pill{position:absolute;right:0;width:var(--nexo-axis-w,56px);text-align:right;padding:1px 5px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:2px 0 0 2px;transform:translateY(-50%);background:#2a3f54;color:#edf5ff;border:1px solid #597691;border-right:0;pointer-events:none;z-index:11;white-space:nowrap;overflow:hidden;box-sizing:border-box}
 .nexo-ch-hud{position:absolute;z-index:14;pointer-events:none;background:#0c1824eb;border:1px solid #3c586d;border-radius:6px;padding:4px 7px;min-width:140px;max-width:210px;font-size:10px;line-height:1.35;color:#dceaf4;box-shadow:0 6px 20px #0009;font-variant-numeric:tabular-nums}
 .nexo-ch-row{display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
 .nexo-ch-hud .good{color:#6be0c6}
@@ -587,9 +587,11 @@
     if (!bridge || !bridge.coords) return;
 
     const c = bridge.coords;
+    const axisW = Number.isFinite(c.axisWidth) ? c.axisWidth : 56;
+    overlay.style.setProperty('--nexo-axis-w', `${axisW}px`);
     const positions = c.offset > 0 ? [] : bridge.getPositions();
     const mark = c.mark;
-    const occupiedPillYs = [];
+    const pillItems = [];
 
     // Compact bottom-left controls (always light, never crowds candles)
     overlay.append(
@@ -627,7 +629,6 @@
 
       // TP line (draggable)
       if (yTp != null && yTp >= c.top && yTp <= c.bottom) {
-        occupiedPillYs.push(yTp);
         const isPrev = activeDrag?.source === p.source && activeDrag.kind === 'tp';
         const gain = (tpVal - p.entry) * p.qty * p.side - p.qty * tpVal * Number(p.cfg?.fee ?? 0.0006) * 2;
         const tpLine = el(
@@ -644,12 +645,13 @@
             }),
           ]
         );
-        overlay.append(tpLine, el('div', { class: 'nexo-ct-pill tp', style: `top:${yTp}px`, text: fmtP(tpVal) }));
+        const pillNode = el('div', { class: 'nexo-ct-pill tp', style: `top:${yTp}px`, text: fmtP(tpVal) });
+        overlay.append(tpLine, pillNode);
+        pillItems.push({ y: yTp, priority: 2, heightAfter: 16, node: pillNode });
       }
 
       // SL line (draggable, auto-updates with Trailing Stop)
       if (ySl != null && ySl >= c.top && ySl <= c.bottom) {
-        occupiedPillYs.push(ySl);
         const isPrev = activeDrag?.source === p.source && activeDrag.kind === 'sl';
         const risk = (slVal - p.entry) * p.qty * p.side - p.qty * slVal * Number(p.cfg?.fee ?? 0.0006) * 2;
         const slLine = el(
@@ -666,12 +668,13 @@
             }),
           ]
         );
-        overlay.append(slLine, el('div', { class: 'nexo-ct-pill sl', style: `top:${ySl}px`, text: fmtP(slVal) }));
+        const pillNode = el('div', { class: 'nexo-ct-pill sl', style: `top:${ySl}px`, text: fmtP(slVal) });
+        overlay.append(slLine, pillNode);
+        pillItems.push({ y: ySl, priority: 2, heightAfter: 16, node: pillNode });
       }
 
       // ENTRY line + live P/L + ROE + hover/tap Close actions
       if (yEntry != null && yEntry >= c.top && yEntry <= c.bottom) {
-        occupiedPillYs.push(yEntry);
         const entryLine = el(
           'div',
           {
@@ -722,26 +725,38 @@
             ]),
           ]
         );
-        overlay.append(entryLine, el('div', { class: 'nexo-ct-pill entry', style: `top:${yEntry}px`, text: fmtP(p.entry) }));
+        const pillNode = el('div', { class: 'nexo-ct-pill entry', style: `top:${yEntry}px`, text: fmtP(p.entry) });
+        overlay.append(entryLine, pillNode);
+        pillItems.push({ y: yEntry, priority: 3, heightAfter: 16, node: pillNode });
       }
     }
 
     // TradingView-style live price pill + Candle Countdown right below on the right axis.
-    // Avoids colliding with ENTRY / TP / SL pills; ticks every second without redrawing canvas.
+    // Resolves vertical collisions across ENTRY / TP / SL / live price + countdown so nothing overlaps.
     livePricePillEl = null;
     countdownEl = null;
     if (c.offset <= 0 && Number.isFinite(mark) && mark > 0) {
       const yMark = priceToY(mark, c);
       if (yMark != null && yMark >= c.top && yMark <= c.bottom) {
-        const collides = occupiedPillYs.some((py) => Math.abs(py - yMark) < 17);
-        const pillTop = collides ? Math.min(c.bottom - 16, yMark + 18) : yMark;
-        livePricePillEl = el('div', { class: 'nexo-ct-pill live', style: `top:${pillTop}px`, text: fmtP(mark) });
-        const cdTop = Math.min(c.bottom - 14, pillTop + 7);
-        countdownEl = el('div', { class: 'nexo-ct-countdown', style: `top:${cdTop}px`, 'aria-live': 'off' });
+        livePricePillEl = el('div', { class: 'nexo-ct-pill live', style: `top:${yMark}px`, text: fmtP(mark) });
+        countdownEl = el('div', { class: 'nexo-ct-countdown', style: `top:${yMark + 7}px`, 'aria-live': 'off' });
         overlay.append(livePricePillEl, countdownEl);
-        updateCountdownOnly();
+        pillItems.push({ y: yMark, priority: 5, heightAfter: 29, node: livePricePillEl, countdown: countdownEl });
       }
     }
+
+    // Apply collision-free vertical positions for all right-axis pills (live+countdown stays tightly grouped).
+    const maxPillY = Math.max(c.top + 8, c.bottom - 14);
+    const resolved = window.NexoLayoutState?.resolveAxisPills
+      ? window.NexoLayoutState.resolveAxisPills(pillItems, 16, c.top + 8, maxPillY)
+      : pillItems.map((it) => ({ ...it, resolvedY: it.y }));
+    for (const item of resolved) {
+      item.node.style.top = `${item.resolvedY}px`;
+      if (item.countdown) {
+        item.countdown.style.top = `${Math.min(c.bottom - 13, item.resolvedY + 7)}px`;
+      }
+    }
+    if (countdownEl) updateCountdownOnly();
 
     if (!countdownTimer) {
       countdownTimer = setInterval(updateCountdownOnly, 1000);

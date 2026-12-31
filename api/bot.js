@@ -6,6 +6,7 @@ import {
   computeBotExecutionHealth,
 } from './_lib/constants.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
+import { fetchOrderFlowSnapshot } from './_lib/market.js';
 import { getRuntime } from './_lib/runtime.js';
 
 export function createBotHandler(deps = {}) {
@@ -13,8 +14,28 @@ export function createBotHandler(deps = {}) {
     const runtime = deps.storage && deps.botEngine ? deps : getRuntime();
     const { storage, botEngine } = runtime;
     const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
-    const body = await readJsonBody(req);
     const now = deps.now ? deps.now() : Date.now();
+
+    // Public read-only Bitget Market Order Flow (orderbook + fills).
+    // Does not require DB or auth; never returns mock/fabricated data when Bitget fails.
+    if (req.method === 'GET' && action === 'orderflow') {
+      try {
+        const symbol = String(req?.query?.symbol || 'ZECUSDT').toUpperCase();
+        const orderFlowFn = deps.orderFlowProvider || fetchOrderFlowSnapshot;
+        const snapshot = await orderFlowFn(symbol);
+        return sendJson(res, 200, { ...snapshot, serverNow: now });
+      } catch (err) {
+        return sendJson(res, err?.status || 503, {
+          ok: false,
+          error: err?.code || 'MARKET_DATA_UNAVAILABLE',
+          message: err?.message || 'Không tải được dữ liệu Order Flow thật từ Bitget.',
+          observed: false,
+          serverNow: now,
+        });
+      }
+    }
+
+    const body = await readJsonBody(req);
 
     try {
       await storage.init();
