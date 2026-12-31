@@ -305,18 +305,128 @@ async function run() {
     assert.equal(after48.state.positions.Bot, null, 'SL protection still executed after 48h expiry');
   }
 
-  // P0.5: Verify targetHit is separate from locked
+  // P0.5: Verify targetHit is separate from locked AND BOT continues evaluating signals when targetHit=true
   {
+    const freshStart = await authHandler(
+      mockReq({
+        method: 'POST',
+        action: 'login',
+        body: { email: 'owner@nexotrade.local', password: 'HardenedPassword#592' },
+        headers: { 'user-agent': 'Windows Chrome' },
+      }),
+      (() => { const r = mockRes(); return r; })()
+    );
+    void freshStart;
+
+    const d2 = mockRes();
+    await authHandler(
+      mockReq({
+        method: 'POST',
+        action: 'login',
+        body: { email: 'owner@nexotrade.local', password: 'HardenedPassword#592' },
+        headers: { 'user-agent': 'Windows Edge' },
+      }),
+      d2
+    );
+    const d2Sid = d2.body.sessionId;
+    const d2Token = d2.body.token;
+
+    const m2 = mockRes();
+    await authHandler(
+      mockReq({
+        method: 'POST',
+        action: 'login',
+        body: { email: 'owner@nexotrade.local', password: 'HardenedPassword#592' },
+        headers: { 'user-agent': 'Android Chrome' },
+      }),
+      m2
+    );
+    const m2Sid = m2.body.sessionId;
+
+    // Two devices simultaneously racing to START BOT -> only 1 succeeds!
+    const startA = storage.applyBotAction({ action: 'STOP', sessionId: d2Sid, deviceLabel: 'D2', force: true, now: clock });
+    await startA;
+    const [rA, rB] = await Promise.all([
+      storage.applyBotAction({ action: 'START', sessionId: d2Sid, deviceLabel: 'D2', now: clock }),
+      storage.applyBotAction({ action: 'START', sessionId: m2Sid, deviceLabel: 'M2', now: clock }),
+    ]);
+    assert.equal([rA.ok, rB.ok].filter(Boolean).length, 1, 'exactly one device may acquire BOT START lock');
+    const winnerSid = rA.ok ? d2Sid : m2Sid;
+    const loserSid = rA.ok ? m2Sid : d2Sid;
+
+    // TAKEOVER mid-tick rejects stale tick via fencing token
+    let releaseTakeoverFetch;
+    const takeoverEngine = createBotEngine(storage, {
+      snapshotProvider: () =>
+        new Promise((resolve) => {
+          releaseTakeoverFetch = () =>
+            resolve({
+              symbol: 'ZECUSDT',
+              frame: '15m',
+              ms: 900_000,
+              quote: { symbol: 'ZECUSDT', p: 100, b: 99.98, a: 100.02, mark: 100, ts: clock },
+              bars: makeBars(220, 90, clock),
+            });
+        }),
+    });
+    const slowTick2 = takeoverEngine.runTick({ now: clock, execId: 'exec-before-takeover' });
+    await new Promise((r) => setTimeout(r, 20));
+    const takeRes = await storage.applyBotAction({
+      action: 'TAKEOVER',
+      sessionId: loserSid,
+      deviceLabel: 'TakeoverDevice',
+      force: true,
+      now: clock + 20,
+    });
+    assert.equal(takeRes.ok, true);
+    assert.equal(takeRes.bot.ownerSessionId, loserSid);
+    releaseTakeoverFetch();
+    const slowRes2 = await slowTick2;
+    assert.equal(slowRes2.ok, false);
+    assert.equal(slowRes2.error, 'STALE_FENCING_TOKEN');
+
+    // targetHit=true && locked=false must NOT block BOT tick from evaluating & entering valid pending signal
     const ws = await storage.getWorkspace();
     ws.state.targetHit = true;
     ws.state.locked = false;
-    await storage.saveWorkspace(ws.state, { expectedRevision: ws.revision, now: clock });
+    ws.state.positions.Bot = null;
+    ws.state.strategy.lev = 5;
+    ws.state.botMeta.pending = 1;
+    ws.state.botMeta.coolUntil = 0;
+    ws.state.chartLayout = { order: ['price', 'rsi', 'macd'], heights: { price: 420 } };
+    await storage.saveWorkspace(ws.state, { expectedRevision: ws.revision, now: clock + 30 });
+
+    const targetEngine = createBotEngine(storage, {
+      snapshotProvider: async () => ({
+        symbol: 'ZECUSDT',
+        frame: '15m',
+        ms: 900_000,
+        quote: { symbol: 'ZECUSDT', p: 100, b: 99.99, a: 100.01, mark: 100, ts: clock + 40 },
+        bars: makeBars(220, 90, clock + 40),
+      }),
+    });
+    const contRes = await targetEngine.runTick({ now: clock + 40, execId: 'exec-after-target-hit' });
+    assert.equal(contRes.ok, true);
+    assert.equal(contRes.targetHit, true);
+    assert.equal(contRes.locked, false);
     const verify = await storage.getWorkspace();
     assert.equal(verify.state.targetHit, true);
     assert.equal(verify.state.locked, false);
+    assert.equal(verify.state.strategy.lev, 5, 'leverage must never auto-increase');
+    assert.deepEqual(verify.state.chartLayout, { order: ['price', 'rsi', 'macd'], heights: { price: 420 } }, 'chartLayout must sync intact');
+    assert.equal(winnerSid !== loserSid, true);
+
+    // Ensure session still works over bot handler with zero browser tabs open
+    const tickRes = mockRes();
+    const botH = createBotHandler({ storage, botEngine: targetEngine, now: () => clock + 50 });
+    await botH(
+      mockReq({ method: 'POST', action: 'tick', headers: { authorization: `Bearer ${d2Token}` }, body: { execId: 'exec-headless-ok' } }),
+      tickRes
+    );
+    assert.equal(tickRes.statusCode, 200);
   }
 
-  // P0.6: Verify unified cluster UI markers & no innerHTML in cloud-sync.js
+  // P0.6 + Vercel rewrite compatibility: verify unified cluster UI, 48h warning, no innerHTML, and all API routes covered by vercel.json
   {
     const uiCode = fs.readFileSync(new URL('../public/cloud-sync.js', import.meta.url), 'utf8');
     assert.match(uiCode, /Cloud đồng bộ/);
@@ -324,10 +434,20 @@ async function run() {
     assert.match(uiCode, /Heartbeat trình duyệt/);
     assert.match(uiCode, /Mục tiêu lợi nhuận/);
     assert.match(uiCode, /Khóa bảo vệ vốn/);
+    assert.match(uiCode, /Sắp hết hạn 48h/);
+    assert.match(uiCode, /nexo-chart-layout-v1/);
     assert.equal(/\.innerHTML\s*=/.test(uiCode), false, 'cloud-sync.js must not use innerHTML');
+
+    const vercelCfg = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+    assert.ok(Array.isArray(vercelCfg.rewrites) && vercelCfg.rewrites.length >= 4, 'vercel.json must include full API rewrites');
+    const sources = vercelCfg.rewrites.map((r) => r.source);
+    assert.ok(sources.includes('/api/auth/sessions/:sessionId'));
+    assert.ok(sources.includes('/api/auth/:action'));
+    assert.ok(sources.includes('/api/bot/:action'));
+    assert.ok(sources.includes('/api/sync/:action'));
   }
 
-  console.log('V5.9.2 autonomous hardening suite: fail-closed prod, stale tick health, distributed exec lock, fencing token, revision conflict abort, 48h every-tick check, heartbeat isolation, SL/TP after expiry, targetHit/locked separation, and unified UI cluster PASS');
+  console.log('V5.9.2 autonomous hardening suite: fail-closed prod, stale tick health, distributed exec lock, dual-device race, takeover fencing token, revision conflict abort, 48h every-tick check + pre-expiry warning, heartbeat isolation, SL/TP after expiry, targetHit continuation, chartLayout sync, Vercel rewrites, and unified UI cluster PASS');
 }
 
 run().catch((err) => {

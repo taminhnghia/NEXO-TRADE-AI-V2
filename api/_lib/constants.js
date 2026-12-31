@@ -360,6 +360,11 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       lastPrice: Number.isFinite(Number(rawMeta.lastPrice)) ? Number(rawMeta.lastPrice) : null,
       lastQuoteAt: Number.isFinite(Number(rawMeta.lastQuoteAt)) ? Number(rawMeta.lastQuoteAt) : null,
     },
+    ...(src.chartLayout && typeof src.chartLayout === 'object' && !Array.isArray(src.chartLayout) && JSON.stringify(src.chartLayout).length <= 8192
+      ? { chartLayout: JSON.parse(JSON.stringify(src.chartLayout)) }
+      : fallback.chartLayout
+        ? { chartLayout: fallback.chartLayout }
+        : {}),
     updatedAt: Date.now(),
   };
 }

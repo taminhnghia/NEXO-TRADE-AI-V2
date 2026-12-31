@@ -4,6 +4,8 @@
   // Preserves 100% of V5.8.4 trading UI, layout, calculations, whitepaper, and localStorage compatibility.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
   const LEGACY_KEY = 'nexo-futures-v4';
+  const CHART_LAYOUT_KEY = 'nexo-chart-layout-v1';
+  const AUTH_WARN_MS = 6 * 60 * 60 * 1000;
   const CSRF_HEADER = { 'X-Requested-With': 'NEXOTradeAI' };
 
   let bearerToken = null;
@@ -77,6 +79,16 @@
     }
   }
 
+  function readChartLayoutLocal() {
+    try {
+      const raw = localStorage.getItem(CHART_LAYOUT_KEY);
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
   function applyWorkspaceToLegacyLocal(wsState) {
     if (!wsState || typeof wsState !== 'object') return false;
     try {
@@ -96,6 +108,9 @@
         marginMode: wsState.marginMode === 'cross' ? 'cross' : 'isolated',
       };
       localStorage.setItem(LEGACY_KEY, JSON.stringify(merged));
+      if (wsState.chartLayout && typeof wsState.chartLayout === 'object' && !Array.isArray(wsState.chartLayout)) {
+        localStorage.setItem(CHART_LAYOUT_KEY, JSON.stringify(wsState.chartLayout));
+      }
       return true;
     } catch {
       return false;
@@ -165,6 +180,9 @@
     }
     if (state.auth.authExpired48h) {
       return { dot: 'bad', text: 'Hết hạn 48h', short: 'Tạm dừng mở mới' };
+    }
+    if (Number.isFinite(Number(state.auth.remainingMs)) && Number(state.auth.remainingMs) <= AUTH_WARN_MS) {
+      return { dot: 'warn', text: `Sắp hết hạn · ${fmtRemaining(state.auth.remainingMs)}`, short: 'Sắp hết hạn 48h' };
     }
     const eff = state.executionHealth?.effectiveState || state.bot?.state || 'STOPPED';
     const healthy = state.executionHealth?.isHealthy !== false;
@@ -304,9 +322,16 @@
     }
     state.loading = true;
     render();
+    const chartLayout = readChartLayoutLocal();
     const r = await api('/api/sync/import-legacy', {
       method: 'POST',
-      body: { legacy: { ...legacy, strategy: collectCurrentStrategyFromDom() } },
+      body: {
+        legacy: {
+          ...legacy,
+          strategy: collectCurrentStrategyFromDom(),
+          ...(chartLayout ? { chartLayout } : {}),
+        },
+      },
     });
     state.loading = false;
     if (!r.ok) {
@@ -329,11 +354,16 @@
     }
     state.loading = true;
     render();
+    const chartLayout = readChartLayoutLocal();
     const r = await api('/api/sync', {
       method: 'PUT',
       body: {
         expectedRevision: state.sync?.revision ?? null,
-        state: { ...local, strategy: collectCurrentStrategyFromDom() },
+        state: {
+          ...local,
+          strategy: collectCurrentStrategyFromDom(),
+          ...(chartLayout ? { chartLayout } : {}),
+        },
       },
     });
     state.loading = false;
@@ -564,7 +594,11 @@
       return;
     }
 
-    const badgeClass = auth.authExpired48h ? 'bad' : 'good';
+    const expiringSoon =
+      !auth.authExpired48h &&
+      Number.isFinite(Number(auth.remainingMs)) &&
+      Number(auth.remainingMs) <= AUTH_WARN_MS;
+    const badgeClass = auth.authExpired48h ? 'bad' : expiringSoon ? 'warn' : 'good';
     const badgeText = auth.authExpired48h ? 'HẾT HẠN 48H' : `CÒN ${fmtRemaining(auth.remainingMs)}`;
     const card = el('div', { class: 'nexo-cs-card' }, [
       el('h4', {}, [
@@ -575,6 +609,12 @@
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Thiết bị' }), el('b', { text: auth.deviceLabel || '—' })]),
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Hạn mở lệnh 48h' }), el('b', { text: fmtTime(auth.reauthDeadlineAt) })]),
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Giao dịch thật' }), el('b', { style: 'color:#7ef0d2', text: 'OFF (PAPER_ONLY)' })]),
+      expiringSoon
+        ? el('div', {
+            class: 'nexo-cs-msg',
+            text: `Cảnh báo: phiên xác thực sắp hết hạn sau ${fmtRemaining(auth.remainingMs)}. Hãy đăng nhập lại trước hạn để BOT không bị tạm dừng mở lệnh mới.`,
+          })
+        : null,
       el('div', { class: 'nexo-cs-row' }, [
         el('button', { class: 'nexo-cs-btn', text: 'Làm mới', onclick: () => pullSync(false) }),
         el('button', {
@@ -591,17 +631,23 @@
       ]),
     ]);
 
-    if (auth.authExpired48h) {
+    if (auth.authExpired48h || expiringSoon) {
       const rePass = el('input', {
         class: 'nexo-cs-input',
         type: 'password',
-        placeholder: 'Nhập mật khẩu để gia hạn 48h',
+        placeholder: auth.authExpired48h
+          ? 'Nhập mật khẩu để gia hạn 48h'
+          : 'Nhập mật khẩu để chủ động gia hạn trước hạn',
       });
+      if (auth.authExpired48h) {
+        card.append(
+          el('div', {
+            class: 'nexo-cs-msg bad',
+            text: 'Đã quá giới hạn 48 giờ: server đã ngừng mở lệnh mới. Bạn vẫn quản lý SL/TP, đóng vị thế và dừng BOT.',
+          })
+        );
+      }
       card.append(
-        el('div', {
-          class: 'nexo-cs-msg bad',
-          text: 'Đã quá giới hạn 48 giờ: server đã ngừng mở lệnh mới. Bạn vẫn quản lý SL/TP, đóng vị thế và dừng BOT.',
-        }),
         rePass,
         el('button', {
           class: 'nexo-cs-btn primary',
