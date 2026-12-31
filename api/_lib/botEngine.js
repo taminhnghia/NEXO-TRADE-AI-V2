@@ -25,16 +25,18 @@ export function loadV584Modules() {
   const ctx = vm.createContext({ Math, Number, Date, Array, Map, Set, Object, isFinite });
   ctx.window = ctx;
   ctx.globalThis = ctx;
-  for (const file of ['indicators.js', 'margin-mode.js', 'portfolio.js', 'manual-protection.js', 'protection.js']) {
+  for (const file of ['indicators.js', 'fibonacci.js', 'margin-mode.js', 'portfolio.js', 'manual-protection.js', 'protection.js', 'adaptive-risk.js']) {
     const code = fs.readFileSync(path.join(publicDir, file), 'utf-8');
     vm.runInContext(code, ctx, { filename: file });
   }
   cachedEngineLibs = {
     indicators: ctx.NexoIndicators,
+    fibonacci: ctx.NexoFibonacci,
     marginMode: ctx.NexoMarginMode,
     portfolio: ctx.NexoPortfolio,
     manual: ctx.NexoManual,
     protection: ctx.NexoProtection,
+    adaptive: ctx.NexoAdaptiveRisk,
   };
   return cachedEngineLibs;
 }

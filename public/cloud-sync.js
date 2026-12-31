@@ -264,6 +264,9 @@
       updateButton();
       return;
     }
+    if (Number.isFinite(Number(r.data.serverNow))) {
+      window.NexoServerClockOffset = Number(r.data.serverNow) - Date.now();
+    }
     state.auth = r.data;
     state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
     state.storage = {
@@ -305,6 +308,9 @@
     state.storage = r.data.storage || state.storage;
     if (r.data.auth && state.auth) {
       state.auth = { ...state.auth, ...r.data.auth };
+    }
+    if (Number.isFinite(Number(r.data.serverNow))) {
+      window.NexoServerClockOffset = Number(r.data.serverNow) - Date.now();
     }
     state.lastPulledAt = r.data.serverNow || Date.now();
     manageHeartbeat();
@@ -905,6 +911,30 @@
         render();
         btn.focus();
       }
+    });
+
+    window.addEventListener('nexo-chart-trade', async (ev) => {
+      const detail = ev?.detail;
+      if (!detail || !state.auth?.authenticated) return;
+      const actionMap = {
+        'adjust-protection': '/api/sync/adjust-protection',
+        'partial-close': '/api/sync/partial-close',
+        'place-chart-order': '/api/sync/place-chart-order',
+      };
+      const url = actionMap[detail.action];
+      if (!url) return;
+      try {
+        const res = await api(url, {
+          method: 'POST',
+          body: { ...detail, expectedRevision: state.sync?.revision ?? null },
+        });
+        if (res.ok && res.data?.workspace) {
+          state.sync = res.data.workspace;
+          updateButton();
+        } else if (!res.ok && res.data?.message) {
+          window.NexoNotify?.push(`Cloud sync (${detail.action}): ${res.data.message}`, 'bad');
+        }
+      } catch {}
     });
 
     window.NexoCloud = {

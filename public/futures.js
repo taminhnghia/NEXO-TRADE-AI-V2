@@ -170,6 +170,50 @@ function draw(){
   if(selected.priceY!=null&&selected.priceY>=top&&selected.priceY<=bottom){const y=selected.priceY,p=hi-(y-top)/(bottom-top)*(hi-lo);c.save();c.setLineDash([3,4]);c.strokeStyle='#bacaddb0';c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke();c.setLineDash([]);c.fillStyle='#30475c';c.fillRect(w+1,y-8,70,16);c.fillStyle='#edf5ff';axisText(c,r.width,axis(p),y+4);c.restore()}
  }
  c.fillStyle='#a6b5c2';for(let i of [0,Math.floor(a.length/2),a.length-1]){let label=new Date(a[i].t).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',...(offset>0?{day:'2-digit',month:'2-digit'}:{})});c.textAlign=i===0?'left':i===a.length-1?'right':'center';c.fillText(label,(i+.5)*dx,h+12)}c.textAlign='left';
+ window.NexoChartBridge={
+  coords:{lo,hi,top,bottom,plotWidth:w,fullWidth:r.width,height:r.height,offset,pair,frame,fresh:fresh(),mark:markPrice()},
+  getPositions:()=>active(),
+  getAccount:()=>({base,cash,session,cycle,marginMode:window.NexoMarginMode.normalize($('fMode').value)}),
+  getBars:()=>({bars,ms:ms(),ind:data}),
+  getGuardianMode:()=>{try{return localStorage.getItem('nexo-guardian-mode')||'advisory'}catch{return 'advisory'}},
+  setGuardianMode:(m)=>{if(['manual','advisory','auto'].includes(m)){try{localStorage.setItem('nexo-guardian-mode',m)}catch{}window.NexoNotify?.push('AI Position Guardian: '+m,'info')}},
+  adjustPosition:(source,nextStop,nextTarget)=>{
+   const p=positions[source];if(!p||!fresh())return{ok:false,message:'Chỉ chỉnh SL/TP khi có báo giá mới.'};
+   const mp=markPrice();
+   if(nextStop!=null&&p.side*(mp-nextStop)<=0)return{ok:false,message:p.side===1?'SL LONG phải thấp hơn giá hiện tại.':'SL SHORT phải cao hơn giá hiện tại.'};
+   if(nextTarget!=null&&p.side*(nextTarget-mp)<=0)return{ok:false,message:p.side===1?'TP LONG phải cao hơn giá hiện tại.':'TP SHORT phải thấp hơn giá hiện tại.'};
+   if(nextStop!=null){p.stop=nextStop;p.stopType=p.side*(nextStop-p.entry)>p.entry*p.cfg.fee*2?'TRAILING':p.side*(nextStop-p.entry)>=0?'BREAK_EVEN':'HARD_STOP'}
+   if(nextTarget!=null)p.cfg.manualProtection={stop:nextStop!=null?nextStop:p.stop,target:nextTarget};
+   else if(nextStop!=null&&p.cfg.manualProtection)p.cfg.manualProtection.stop=nextStop;
+   log(p,p.stopType==='BREAK_EVEN'?'BREAK-EVEN STOP':p.stopType==='TRAILING'?'TRAILING STOP':'HARD STOP',mp,0,0,0);
+   save();render();draw();
+   window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'adjust-protection',source,stop:nextStop,target:nextTarget,currentPrice:mp}}));
+   return{ok:true};
+  },
+  closePosition:(source,ratio,reason)=>{
+   const p=positions[source];if(!p||!fresh())return{ok:false,message:'Cần báo giá mới để đóng vị thế.'};
+   const q=ratio>=0.9999?p.qty:p.qty*ratio;
+   exit(p,q,ratio>=0.9999?'MANUAL CLOSE':'PARTIAL CLOSE');
+   note=reason||'Đã đóng vị thế từ biểu đồ.';
+   save();render();draw();
+   window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'partial-close',source,ratio,price:p.side===1?quote.b:quote.a,reason}}));
+   return{ok:true};
+  },
+  placeOrderAtPrice:(side,margin,lev,stop,target,reason)=>{
+   try{
+    if(manualPos()||!fresh())throw Error('Kiểm tra vị thế thủ công và báo giá mới trước khi đặt.');
+    const config={...read(true),margin,lev};
+    const entry=side===1?quote.a:quote.b;
+    config.manualProtection=window.NexoManual.validate({side,entry,bid:quote.b,ask:quote.a,stop,target,qty:margin*lev/entry,fee:config.fee,base,cash:cash-P.riskReserve(active()),risk:config.risk,enforceSessionRisk:false});
+    open(side,'Thủ công',config);
+    note=reason||'Đã mở vị thế từ biểu đồ.';
+    render();draw();
+    window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'place-chart-order',side,price:entry,margin,lev,stop,target,reason}}));
+    return{ok:true};
+   }catch(e){return{ok:false,message:e.message}}
+  }
+ };
+ window.NexoChartTrading?.render();
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{let demo=b.dataset.tab==='overview';$('demoHeading').hidden=$('demoStats').hidden=!demo;if(b.dataset.tab==='futures')requestAnimationFrame(draw);else{inspectPointer=null;hideInspector()}}));document.querySelectorAll('#futures details').forEach(d=>d.addEventListener('toggle',()=>requestAnimationFrame(draw)));window.addEventListener('resize',draw);window.addEventListener('nexo-layout',draw);setInterval(()=>{if(running&&(!fresh()||!validHistory()))pause('Giá hoặc nến quá hạn. Bot đã dừng.');if(!fresh())paintQuote();render();draw()},1000);setInterval(loadBars,15000);if(window.NexoQuote&&window.NexoQuote.symbol===pair)receive(window.NexoQuote);else if(pair!=='ZECUSDT')$('marketSymbol').dispatchEvent(new Event('change'));loadBars();render();
 })();

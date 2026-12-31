@@ -1,4 +1,4 @@
-export const APP_VERSION = '5.9.2';
+export const APP_VERSION = '5.9.3';
 export const BASELINE_VERSION = '5.8.4';
 
 // Hard safety invariants — live exchange execution is permanently OFF in V5.9.2.
@@ -231,7 +231,7 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
 
   const cleanPos = (p) => {
     if (!p || typeof p !== 'object') return null;
-    if (!['Bot', 'Thủ công'].includes(p.source)) return null;
+    if (!['Bot', 'Thủ công', 'Hedge'].includes(p.source)) return null;
     if (![1, -1].includes(p.side)) return null;
     const qty = Number(p.qty);
     const entry = Number(p.entry);
@@ -240,6 +240,7 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       return null;
     }
     const cfg = p.cfg && typeof p.cfg === 'object' ? p.cfg : defaultStrategy();
+    const stopType = ['HARD_STOP', 'BREAK_EVEN', 'TRAILING'].includes(p.stopType) ? p.stopType : 'HARD_STOP';
     return {
       id: Number.isFinite(Number(p.id)) ? Number(p.id) : 1,
       source: p.source,
@@ -255,6 +256,11 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       real: Number.isFinite(Number(p.real)) ? Number(p.real) : 0,
       best: Number.isFinite(Number(p.best)) ? Number(p.best) : entry,
       stop: Number.isFinite(Number(p.stop)) ? Number(p.stop) : entry,
+      stopType,
+      ...(Number.isFinite(Number(p.initialRiskPct)) && Number(p.initialRiskPct) > 0
+        ? { initialRiskPct: Number(p.initialRiskPct) }
+        : {}),
+      ...(p.isHedge ? { isHedge: true } : {}),
       peakROE: Number.isFinite(Number(p.peakROE)) ? Number(p.peakROE) : 0,
       reversed: !!p.reversed,
       lastCheckedBar: Number.isFinite(Number(p.lastCheckedBar)) ? Number(p.lastCheckedBar) : 0,
@@ -289,6 +295,8 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
   if (src.positions && typeof src.positions === 'object') {
     positions.Bot = cleanPos(src.positions.Bot);
     positions['Thủ công'] = cleanPos(src.positions['Thủ công']);
+    const hedgePos = cleanPos(src.positions.Hedge);
+    if (hedgePos) positions.Hedge = hedgePos;
   } else if (src.pos) {
     const legacyPos = cleanPos(src.pos);
     if (legacyPos) positions[legacyPos.source] = legacyPos;
@@ -302,7 +310,7 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       ts: Number(x.ts),
       session: x.session ?? 0,
       cycle: Number.isFinite(Number(x.cycle)) ? Number(x.cycle) : 0,
-      source: x.source === 'Thủ công' ? 'Thủ công' : 'Bot',
+      source: x.source === 'Thủ công' ? 'Thủ công' : x.source === 'Hedge' ? 'Hedge' : 'Bot',
       symbol: ALLOWED_SYMBOLS.includes(x.symbol) ? x.symbol : pair,
       leverage: Number.isFinite(Number(x.leverage)) ? Number(x.leverage) : null,
       marginLimit: Number.isFinite(Number(x.marginLimit)) ? Number(x.marginLimit) : null,
@@ -313,6 +321,7 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       qty: Number.isFinite(Number(x.qty)) ? Number(x.qty) : 0,
       fee: Number.isFinite(Number(x.fee)) ? Number(x.fee) : 0,
       pl: Number.isFinite(Number(x.pl)) ? Number(x.pl) : 0,
+      ...(x.reason ? { reason: String(x.reason).slice(0, 220) } : {}),
     }));
 
   const rawStrat = src.strategy && typeof src.strategy === 'object' ? src.strategy : fallback.strategy;
@@ -365,6 +374,15 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       : fallback.chartLayout
         ? { chartLayout: fallback.chartLayout }
         : {}),
+    guardian: {
+      mode: ['manual', 'advisory', 'auto'].includes(src.guardian?.mode)
+        ? src.guardian.mode
+        : ['manual', 'advisory', 'auto'].includes(fallback.guardian?.mode)
+          ? fallback.guardian.mode
+          : 'advisory',
+      // Smart Hedging remains strictly OFF by default until backtest & paper trading approval.
+      hedgeEnabled: src.guardian?.hedgeEnabled === true,
+    },
     updatedAt: Date.now(),
   };
 }
