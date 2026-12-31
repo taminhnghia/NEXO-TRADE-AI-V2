@@ -727,6 +727,17 @@
               }),
           }),
           el('button', {
+            class: 'nexo-cs-btn danger',
+            disabled: state.loading,
+            title: 'Dừng khẩn cấp BOT, hủy nhịp tick đang chạy và giải phóng khóa (kể cả khi hết hạn 48h)',
+            text: 'EMERGENCY STOP',
+            onclick: () => {
+              if (confirm('Dừng khẩn cấp BOT và giải phóng khóa ngay lập tức? Vị thế đang mở vẫn giữ nguyên để bạn xử lý.')) {
+                sendBotAction('emergency-stop', { force: true });
+              }
+            },
+          }),
+          el('button', {
             class: 'nexo-cs-btn',
             disabled: state.loading || expired48 || !b.ownerSessionId || mine,
             text: 'Tiếp quản khóa',

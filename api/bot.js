@@ -91,21 +91,22 @@ export function createBotHandler(deps = {}) {
       }
 
       const mapped = action.toUpperCase();
-      if (!['START', 'RESUME', 'PAUSE', 'STOP', 'HEARTBEAT', 'TAKEOVER'].includes(mapped)) {
+      const isEmergencyStop = mapped === 'EMERGENCY_STOP' || mapped === 'EMERGENCY-STOP';
+      if (!isEmergencyStop && !['START', 'RESUME', 'PAUSE', 'STOP', 'HEARTBEAT', 'TAKEOVER'].includes(mapped)) {
         return sendJson(res, 400, { error: 'INVALID_ACTION', message: 'Thao tác BOT không hợp lệ.' });
       }
 
       // Starting/resuming/taking over BOT requires fresh <48h authentication!
-      // Pausing, stopping, and client presence heartbeat remain allowed after 48h (and never extend 48h auth).
-      const allowExpired = mapped === 'PAUSE' || mapped === 'STOP' || mapped === 'HEARTBEAT';
+      // Pausing, stopping, emergency stop, and client presence heartbeat remain allowed after 48h (and never extend 48h auth).
+      const allowExpired = isEmergencyStop || mapped === 'PAUSE' || mapped === 'STOP' || mapped === 'HEARTBEAT';
       const authCheck = await authenticateRequest(req, storage, { allowExpired, now });
       if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
 
       const actionId = body.actionId ? String(body.actionId).slice(0, 100) : null;
-      const force = body.force === true;
+      const force = isEmergencyStop || body.force === true;
 
       const result = await storage.applyBotAction({
-        action: mapped,
+        action: isEmergencyStop ? 'STOP' : mapped,
         sessionId: authCheck.session.sessionId,
         deviceLabel: authCheck.session.deviceLabel,
         actionId,
@@ -130,13 +131,14 @@ export function createBotHandler(deps = {}) {
           RESUME: 'Tiếp tục BOT',
           PAUSE: 'Tạm dừng BOT',
           STOP: 'Dừng BOT & giải phóng khóa',
+          EMERGENCY_STOP: 'EMERGENCY STOP — dừng khẩn cấp & hủy nhịp tick',
           TAKEOVER: force ? 'Tiếp quản khóa BOT bắt buộc' : 'Tiếp quản khóa BOT đã hết hạn',
         };
         await storage.appendLog(
           'LOCK',
-          labelMap[mapped] || mapped,
+          (isEmergencyStop ? labelMap.EMERGENCY_STOP : labelMap[mapped]) || mapped,
           `${authCheck.session.deviceLabel}${force ? ' · force' : ''} · fence #${result.bot.fencingToken}`,
-          mapped === 'STOP' || mapped === 'PAUSE' ? 'info' : 'good',
+          isEmergencyStop ? 'bad' : mapped === 'STOP' || mapped === 'PAUSE' ? 'info' : 'good',
           now
         );
       }
