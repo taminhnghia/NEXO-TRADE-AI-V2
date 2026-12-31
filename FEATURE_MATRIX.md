@@ -58,6 +58,21 @@
 | Giữ đúng 4 Vercel serverless functions (`auth`, `bot`, `db-health`, `sync`) | `scripts/test-v5921-terminal.mjs` mục `5` PASS (`orderflow` gắn qua `GET /api/bot?action=orderflow`) | **ĐẠT** |
 | V5.9.3 Adaptive Risk & Hedging giữ tách biệt | `ENABLE_SMART_HEDGE_DEFAULT = false`, chỉ chạy advisory overlay | **ĐẠT** |
 | Paper Trading ON, Live Trading OFF, không phát sinh chi phí | `PAPER_ONLY = true`, `LIVE_TRADING_ENABLED = false`, chỉ giữ `@neondatabase/serverless` | **ĐẠT** |
-| Kiểm thử toàn bộ chức năng cũ và mới | `npm test` (16/16 bộ) + `compile_applet` + `lint_applet` | **ĐẠT (xem kết quả phiên)** |
+| Kiểm thử toàn bộ chức năng cũ và mới | `npm test` (17/17 bộ) + `compile_applet` + `lint_applet` | **ĐẠT (xem kết quả phiên)** |
 | Đồng bộ GitHub `NEXO-TRADE-AI-V2` (commit `12bfe62d`) | Container không có `.git` và không có GitHub token | **BLOCKER (cần nhấn nút GitHub)** |
 | Giữ nguyên Neon, dữ liệu thật & tên miền `nexotradeai.vercel.app` | Không sửa migration, không reset DB, không deploy Production | **ĐẠT** |
+
+## F. Advanced Position Close – Đóng lệnh linh hoạt
+
+| Yêu cầu | Mã nguồn / Hàm | Bằng chứng kiểm thử | Trạng thái |
+| --- | --- | --- | --- |
+| Đóng toàn bộ / từng phần theo tỷ lệ (`25% / 50% / 75% / 100%`) & khối lượng tùy chỉnh | `public/position-close.js` (`previewClose`) + `public/futures.js` (`closePositionAdvanced`) + `api/sync.js` (`partial-close`) | `scripts/test-advanced-close.mjs` PASS | **ĐẠT** |
+| Hỗ trợ đóng **Market** và **Limit (Reduce-Only)**, hủy lệnh Limit chờ khớp | `public/position-close.js` (`shouldTriggerLimitClose`) + `public/futures.js` (`process`, `cancelLimitClose`) + `api/sync.js` (`limit-close`, `cancel-limit-close`) | `scripts/test-advanced-close.mjs` PASS | **ĐẠT** |
+| Thao tác trên cả **biểu đồ** (`50%` / `Đóng`) và **danh sách vị thế** (`#fClose`, `#fCloseBot`, `#fCloseAll`) | `public/chart-trading.js` + `public/futures.js` mở chung 1 hộp thoại `NexoPositionClose` (thu gọn mặc định) | Kiểm tra mã nguồn + `scripts/test-advanced-close.mjs` PASS | **ĐẠT (logic)** |
+| Đóng theo nhóm: `LONG`, `SHORT`, `PROFIT` (đang lời sau phí), `LOSS` (đang lỗ sau phí), `ALL` | `public/position-close.js` (`filterGroupPositions`, `previewGroupClose`) + `api/sync.js` (`batch-close`) | `scripts/test-advanced-close.mjs` PASS | **ĐẠT** |
+| Xem trước trước khi xác nhận: **P/L ròng**, **phí**, **ký quỹ giải phóng**, **khối lượng còn lại** | `public/position-close.js` (`updatePreviewOnly`, `#nexoPcPreview`) | `scripts/test-advanced-close.mjs` PASS | **ĐẠT** |
+| Sau khi đóng một phần: tự giữ/cập nhật `TP/SL`, `protectedQty`, `P/L`, số dư, thu nhỏ lệnh Limit chờ | `public/futures.js` (`exit`, `syncPendingAfterClose`) + `api/sync.js` (`applyReduceOnlyClose`) + `api/_lib/constants.js` | `scripts/test-advanced-close.mjs` PASS | **ĐẠT** |
+| **Reduce-Only**, chống đóng trùng (`closeId` idempotency), cho phép đóng ngay cả sau 48h | `api/sync.js` (từ chối `reduceOnly: false`, kẹp `qty <= pos.qty`, `processedCloseIds`, `allowExpired: true`) | `scripts/test-advanced-close.mjs` PASS | **ĐẠT** |
+| Đồng bộ trạng thái đóng lệnh lên Neon | `public/cloud-sync.js` (`limit-close`, `cancel-limit-close`, `batch-close`, `partial-close`) | API mock PASS; **cần `DATABASE_URL` Neon thật để kiểm chứng DB** | **MỘT PHẦN (cần DB thật)** |
+| Đảo chiều (Reversal) & Hedging | Thuộc **V5.9.3**, chưa kích hoạt (`Smart Hedging OFF`) | Không có nút đảo chiều / hedge trong `position-close.js` | **CHỜ DUYỆT V5.9.3** |
+

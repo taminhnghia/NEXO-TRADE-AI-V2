@@ -244,35 +244,39 @@ export function createSyncHandler(deps = {}) {
         return sendJson(res, 200, { ok: true, workspace: saved.workspace, position: saved.workspace.state.positions[source], serverNow: now });
       }
 
-      // POST /api/sync?action=partial-close — Close full or partial position directly from chart
-      if (req.method === 'POST' && action === 'partial-close') {
-        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
-        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
-        const source = ['Bot', 'Thủ công', 'Hedge'].includes(body.source) ? body.source : 'Thủ công';
-        const ratio = Number(body.ratio ?? 1);
-        const execPrice = Number(body.price);
-        if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) {
-          return sendJson(res, 400, { ok: false, error: 'INVALID_RATIO', message: 'Tỷ lệ đóng phải trong (0, 1].' });
-        }
-        if (!Number.isFinite(execPrice) || execPrice <= 0) {
-          return sendJson(res, 400, { ok: false, error: 'INVALID_PRICE', message: 'Thiếu giá khớp hợp lệ.' });
-        }
-        const ws = await storage.getWorkspace();
-        const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
-        const pos = ws.state.positions?.[source];
-        if (!pos) {
-          return sendJson(res, 404, { ok: false, error: 'POSITION_NOT_FOUND', message: `Không có vị thế ${source} đang mở.` });
-        }
-        const nextState = structuredClone(ws.state);
-        const p = nextState.positions[source];
-        const qty = ratio >= 0.9999 ? p.qty : p.qty * ratio;
-        const fee = execPrice * qty * Number(p.cfg?.fee ?? 0.0006);
+      const normalizeCloseId = (raw) => {
+        if (typeof raw !== 'string') return '';
+        const v = raw.trim();
+        return v.length > 0 && v.length <= 80 ? v : '';
+      };
+
+      const recordCloseId = (state, closeId) => {
+        if (!closeId) return;
+        const list = Array.isArray(state.processedCloseIds) ? [...state.processedCloseIds] : [];
+        if (!list.includes(closeId)) list.push(closeId);
+        state.processedCloseIds = list.slice(-200);
+      };
+
+      const applyReduceOnlyClose = (nextState, source, rawQty, execPrice, reasonText) => {
+        const p = nextState.positions?.[source];
+        if (!p) return null;
+        const clampedQty = Math.min(Math.max(0, rawQty), p.qty);
+        if (!(clampedQty > 0)) return null;
+        const closedFull = clampedQty >= p.qty - 1e-9 || p.qty - clampedQty < 1e-9;
+        const qty = closedFull ? p.qty : clampedQty;
+        const feeRate = Number(p.cfg?.fee ?? 0.0006);
+        const fee = execPrice * qty * feeRate;
         const pl = (execPrice - p.entry) * qty * p.side - fee;
+        const releasedMargin = closedFull ? p.margin : p.margin * (qty / p.qty);
+        const remainingQty = closedFull ? 0 : Math.max(0, p.qty - qty);
+
         nextState.cash += pl;
         p.real += pl;
-        p.margin *= 1 - qty / p.qty;
-        p.qty -= qty;
-        const ev = ratio >= 0.9999 ? 'MANUAL CLOSE' : 'PARTIAL CLOSE';
+        p.margin = closedFull ? 0 : Math.max(0, p.margin - releasedMargin);
+        p.qty = remainingQty;
+        p.protectedQty = remainingQty;
+
+        const ev = closedFull ? 'MANUAL CLOSE' : 'PARTIAL CLOSE';
         nextState.logs.unshift({
           ts: now,
           session: nextState.session,
@@ -288,18 +292,302 @@ export function createSyncHandler(deps = {}) {
           qty,
           fee,
           pl,
-          reason: String(body.reason || `Đóng ${Math.round(ratio * 100)}% trực tiếp từ biểu đồ`),
+          reason: String(reasonText || (closedFull ? 'Đóng toàn bộ (Reduce-Only)' : 'Đóng một phần (Reduce-Only)')).slice(0, 220),
         });
         if (nextState.logs.length > 5000) nextState.logs.length = 5000;
-        if (p.qty < 1e-9) {
+
+        if (!Array.isArray(nextState.pendingCloseOrders)) nextState.pendingCloseOrders = [];
+        if (closedFull) {
           nextState.closed += 1;
           if (p.real > 0) nextState.wins += 1;
           nextState.positions[source] = null;
+          nextState.pendingCloseOrders = nextState.pendingCloseOrders.filter((o) => o.source !== source);
+        } else {
+          // Strict reduce-only: shrink any pending limit-close orders for this source to remainingQty.
+          nextState.pendingCloseOrders = nextState.pendingCloseOrders
+            .map((o) => (o.source === source ? { ...o, qty: Math.min(o.qty, remainingQty) } : o))
+            .filter((o) => o.qty > 1e-9);
+        }
+
+        return { source, event: ev, qty, fee, realizedPnl: pl, releasedMargin, remainingQty, closedFull, side: p.side };
+      };
+
+      // POST /api/sync?action=partial-close — Hardened Reduce-Only full or partial close (ratio or custom qty)
+      if (req.method === 'POST' && action === 'partial-close') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        if (body.reduceOnly === false) {
+          return sendJson(res, 400, { ok: false, error: 'REDUCE_ONLY_REQUIRED', message: 'Lệnh đóng bắt buộc bật chế độ Reduce-Only để không đảo chiều vị thế.' });
+        }
+        const source = ['Bot', 'Thủ công', 'Hedge'].includes(body.source) ? body.source : 'Thủ công';
+        const execPrice = Number(body.price);
+        if (!Number.isFinite(execPrice) || execPrice <= 0) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_PRICE', message: 'Thiếu giá khớp hợp lệ.' });
+        }
+        const closeId = normalizeCloseId(body.closeId);
+        const ws = await storage.getWorkspace();
+        if (closeId && Array.isArray(ws.state.processedCloseIds) && ws.state.processedCloseIds.includes(closeId)) {
+          const curPos = ws.state.positions?.[source] || null;
+          return sendJson(res, 200, {
+            ok: true,
+            idempotent: true,
+            reduceOnly: true,
+            workspace: ws,
+            realizedPnl: 0,
+            fee: 0,
+            releasedMargin: 0,
+            remainingQty: curPos ? curPos.qty : 0,
+            closedFull: !curPos,
+            serverNow: now,
+          });
+        }
+        const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
+        const pos = ws.state.positions?.[source];
+        if (!pos) {
+          return sendJson(res, 404, { ok: false, error: 'POSITION_NOT_FOUND', message: `Không có vị thế ${source} đang mở.` });
+        }
+        const hasCustomQty = body.qty !== undefined && body.qty !== null && body.qty !== '';
+        let requestedQty = 0;
+        if (hasCustomQty) {
+          const parsedQty = Number(body.qty);
+          if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+            return sendJson(res, 400, { ok: false, error: 'INVALID_QTY', message: 'Khối lượng đóng phải lớn hơn 0.' });
+          }
+          // Strict Reduce-Only clamp: never exceed open position size.
+          requestedQty = Math.min(parsedQty, pos.qty);
+        } else {
+          const ratio = Number(body.ratio ?? 1);
+          if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) {
+            return sendJson(res, 400, { ok: false, error: 'INVALID_RATIO', message: 'Tỷ lệ đóng phải trong (0, 1].' });
+          }
+          requestedQty = ratio >= 0.9999 ? pos.qty : pos.qty * ratio;
+        }
+
+        const nextState = structuredClone(ws.state);
+        const pctLabel = Math.round((Math.min(requestedQty, pos.qty) / pos.qty) * 100);
+        const result = applyReduceOnlyClose(
+          nextState,
+          source,
+          requestedQty,
+          execPrice,
+          body.reason || `Đóng ${pctLabel}% (${hasCustomQty ? 'khối lượng tùy chỉnh' : 'theo tỷ lệ'} · Reduce-Only)`
+        );
+        if (!result) {
+          return sendJson(res, 400, { ok: false, error: 'CLOSE_FAILED', message: 'Không thể khớp khối lượng đóng.' });
+        }
+        recordCloseId(nextState, closeId);
+        if (body.pendingOrderId && Array.isArray(nextState.pendingCloseOrders)) {
+          nextState.pendingCloseOrders = nextState.pendingCloseOrders.filter((o) => o.id !== body.pendingOrderId);
+        }
+
+        const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
+        if (!saved.ok) return sendJson(res, saved.status || 409, saved);
+        await storage.appendLog(
+          'CHART_TRADE',
+          `${result.event} (${source})`,
+          `${pctLabel}% @ ${execPrice.toFixed(4)} · P/L ${result.realizedPnl.toFixed(2)} · Phí ${result.fee.toFixed(2)}`,
+          result.realizedPnl >= 0 ? 'good' : 'bad',
+          now
+        );
+        return sendJson(res, 200, {
+          ok: true,
+          reduceOnly: true,
+          workspace: saved.workspace,
+          ...result,
+          serverNow: now,
+        });
+      }
+
+      // POST /api/sync?action=limit-close — Queue a Reduce-Only Limit Close order (never flips position)
+      if (req.method === 'POST' && action === 'limit-close') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        if (body.reduceOnly === false) {
+          return sendJson(res, 400, { ok: false, error: 'REDUCE_ONLY_REQUIRED', message: 'Lệnh Limit đóng bắt buộc ở chế độ Reduce-Only.' });
+        }
+        const source = ['Bot', 'Thủ công', 'Hedge'].includes(body.source) ? body.source : 'Thủ công';
+        const limitPrice = Number(body.limitPrice);
+        if (!Number.isFinite(limitPrice) || limitPrice <= 0) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_LIMIT_PRICE', message: 'Giá Limit đóng phải lớn hơn 0.' });
+        }
+        const closeId = normalizeCloseId(body.closeId);
+        const ws = await storage.getWorkspace();
+        if (closeId && Array.isArray(ws.state.processedCloseIds) && ws.state.processedCloseIds.includes(closeId)) {
+          return sendJson(res, 200, { ok: true, idempotent: true, reduceOnly: true, workspace: ws, serverNow: now });
+        }
+        const pos = ws.state.positions?.[source];
+        if (!pos) {
+          return sendJson(res, 404, { ok: false, error: 'POSITION_NOT_FOUND', message: `Không có vị thế ${source} đang mở.` });
+        }
+        if (body.side !== undefined && Number(body.side) !== pos.side) {
+          return sendJson(res, 400, { ok: false, error: 'SIDE_MISMATCH', message: 'Chiều vị thế không khớp lệnh đóng Limit.' });
+        }
+        const hasCustomQty = body.qty !== undefined && body.qty !== null && body.qty !== '';
+        let orderQty = 0;
+        let ratio = null;
+        if (hasCustomQty) {
+          const parsedQty = Number(body.qty);
+          if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+            return sendJson(res, 400, { ok: false, error: 'INVALID_QTY', message: 'Khối lượng Limit phải lớn hơn 0.' });
+          }
+          orderQty = Math.min(parsedQty, pos.qty);
+          ratio = Math.min(1, orderQty / pos.qty);
+        } else {
+          ratio = Number(body.ratio ?? 1);
+          if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) {
+            return sendJson(res, 400, { ok: false, error: 'INVALID_RATIO', message: 'Tỷ lệ đóng phải trong (0, 1].' });
+          }
+          orderQty = ratio >= 0.9999 ? pos.qty : pos.qty * ratio;
+        }
+        const nextState = structuredClone(ws.state);
+        if (!Array.isArray(nextState.pendingCloseOrders)) nextState.pendingCloseOrders = [];
+        const orderId = typeof body.id === 'string' && body.id.trim()
+          ? body.id.trim().slice(0, 64)
+          : `lclose_${now}_${Math.random().toString(36).slice(2, 8)}`;
+        const order = {
+          id: orderId,
+          ...(closeId ? { closeId } : {}),
+          source,
+          side: pos.side,
+          qty: orderQty,
+          ratio,
+          limitPrice,
+          reduceOnly: true,
+          createdAt: now,
+          reason: String(body.reason || `Đóng Limit ${Math.round((ratio ?? 1) * 100)}% @ ${limitPrice.toFixed(4)}`).slice(0, 200),
+        };
+        nextState.pendingCloseOrders = [order, ...nextState.pendingCloseOrders.filter((o) => o.id !== orderId)].slice(0, 50);
+        recordCloseId(nextState, closeId);
+        const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
+        const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
+        if (!saved.ok) return sendJson(res, saved.status || 409, saved);
+        await storage.appendLog('CHART_TRADE', `LIMIT CLOSE (${source})`, `Reduce-Only ${orderQty.toFixed(6)} @ ${limitPrice.toFixed(4)}`, 'info', now);
+        return sendJson(res, 200, { ok: true, reduceOnly: true, order, workspace: saved.workspace, serverNow: now });
+      }
+
+      // POST /api/sync?action=cancel-limit-close — Cancel a pending Reduce-Only Limit Close order
+      if (req.method === 'POST' && action === 'cancel-limit-close') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const id = typeof body.id === 'string' ? body.id.trim() : '';
+        if (!id) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_ID', message: 'Thiếu mã lệnh Limit cần hủy.' });
+        }
+        const ws = await storage.getWorkspace();
+        const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
+        const nextState = structuredClone(ws.state);
+        const before = Array.isArray(nextState.pendingCloseOrders) ? nextState.pendingCloseOrders.length : 0;
+        nextState.pendingCloseOrders = (nextState.pendingCloseOrders || []).filter((o) => o.id !== id);
+        if (nextState.pendingCloseOrders.length === before) {
+          return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND', message: 'Không tìm thấy lệnh Limit chờ đóng.' });
         }
         const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
         if (!saved.ok) return sendJson(res, saved.status || 409, saved);
-        await storage.appendLog('CHART_TRADE', `${ev} (${source})`, `${Math.round(ratio * 100)}% @ ${execPrice.toFixed(4)} · P/L ${pl.toFixed(2)}`, pl >= 0 ? 'good' : 'bad', now);
-        return sendJson(res, 200, { ok: true, workspace: saved.workspace, realizedPnl: pl, event: ev, serverNow: now });
+        return sendJson(res, 200, { ok: true, cancelledId: id, workspace: saved.workspace, serverNow: now });
+      }
+
+      // POST /api/sync?action=batch-close — Atomic group close (LONG, SHORT, PROFIT, LOSS, ALL), Reduce-Only
+      if (req.method === 'POST' && action === 'batch-close') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        if (body.reduceOnly === false) {
+          return sendJson(res, 400, { ok: false, error: 'REDUCE_ONLY_REQUIRED', message: 'Đóng theo nhóm bắt buộc ở chế độ Reduce-Only.' });
+        }
+        const group = String(body.group || '').toUpperCase();
+        if (!['LONG', 'SHORT', 'PROFIT', 'LOSS', 'ALL'].includes(group)) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_GROUP', message: 'Nhóm đóng phải là LONG, SHORT, PROFIT, LOSS hoặc ALL.' });
+        }
+        const closeId = normalizeCloseId(body.closeId);
+        const ws = await storage.getWorkspace();
+        if (closeId && Array.isArray(ws.state.processedCloseIds) && ws.state.processedCloseIds.includes(closeId)) {
+          return sendJson(res, 200, {
+            ok: true,
+            idempotent: true,
+            reduceOnly: true,
+            group,
+            closedCount: 0,
+            results: [],
+            totalRealizedPnl: 0,
+            totalFee: 0,
+            totalReleasedMargin: 0,
+            workspace: ws,
+            serverNow: now,
+          });
+        }
+        const fallbackPrice = Number(body.price);
+        const pricesBySource = body.pricesBySource && typeof body.pricesBySource === 'object' ? body.pricesBySource : {};
+        const nextState = structuredClone(ws.state);
+        const openEntries = Object.entries(nextState.positions || {}).filter(([, p]) => Boolean(p));
+        const matched = [];
+        for (const [source, p] of openEntries) {
+          const execPrice = Number(pricesBySource[source] ?? fallbackPrice);
+          if (!Number.isFinite(execPrice) || execPrice <= 0) continue;
+          const feeRate = Number(p.cfg?.fee ?? 0.0006);
+          const netPnl = (execPrice - p.entry) * p.qty * p.side - execPrice * p.qty * feeRate;
+          const matches =
+            group === 'ALL' ||
+            (group === 'LONG' && p.side === 1) ||
+            (group === 'SHORT' && p.side === -1) ||
+            (group === 'PROFIT' && netPnl > 0) ||
+            (group === 'LOSS' && netPnl < 0);
+          if (matches) matched.push({ source, execPrice, qty: p.qty });
+        }
+        if (!matched.length) {
+          return sendJson(res, 200, {
+            ok: true,
+            reduceOnly: true,
+            group,
+            closedCount: 0,
+            results: [],
+            totalRealizedPnl: 0,
+            totalFee: 0,
+            totalReleasedMargin: 0,
+            workspace: ws,
+            serverNow: now,
+          });
+        }
+        const results = [];
+        let totalRealizedPnl = 0;
+        let totalFee = 0;
+        let totalReleasedMargin = 0;
+        for (const item of matched) {
+          const r = applyReduceOnlyClose(
+            nextState,
+            item.source,
+            item.qty,
+            item.execPrice,
+            body.reason || `Đóng theo nhóm ${group} (Reduce-Only)`
+          );
+          if (r) {
+            results.push(r);
+            totalRealizedPnl += r.realizedPnl;
+            totalFee += r.fee;
+            totalReleasedMargin += r.releasedMargin;
+          }
+        }
+        recordCloseId(nextState, closeId);
+        const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
+        const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
+        if (!saved.ok) return sendJson(res, saved.status || 409, saved);
+        await storage.appendLog(
+          'CHART_TRADE',
+          `BATCH CLOSE (${group})`,
+          `Đóng ${results.length} vị thế · P/L ${totalRealizedPnl.toFixed(2)} · Phí ${totalFee.toFixed(2)}`,
+          totalRealizedPnl >= 0 ? 'good' : 'bad',
+          now
+        );
+        return sendJson(res, 200, {
+          ok: true,
+          reduceOnly: true,
+          group,
+          closedCount: results.length,
+          results,
+          totalRealizedPnl,
+          totalFee,
+          totalReleasedMargin,
+          workspace: saved.workspace,
+          serverNow: now,
+        });
       }
 
       // POST /api/sync?action=place-chart-order — Place validated paper LONG/SHORT from selected chart price

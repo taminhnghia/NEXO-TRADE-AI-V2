@@ -67,6 +67,8 @@ export function defaultWorkspaceState(now = Date.now()) {
     frame: '15m',
     marginMode: 'isolated',
     positions: { Bot: null, 'Thủ công': null },
+    pendingCloseOrders: [],
+    processedCloseIds: [],
     logs: [],
     strategy: defaultStrategy(),
     botMeta: {
@@ -260,6 +262,9 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
       ...(Number.isFinite(Number(p.initialRiskPct)) && Number(p.initialRiskPct) > 0
         ? { initialRiskPct: Number(p.initialRiskPct) }
         : {}),
+      ...(Number.isFinite(Number(p.protectedQty)) && Number(p.protectedQty) > 0
+        ? { protectedQty: Math.min(qty, Number(p.protectedQty)) }
+        : {}),
       ...(p.isHedge ? { isHedge: true } : {}),
       peakROE: Number.isFinite(Number(p.peakROE)) ? Number(p.peakROE) : 0,
       reversed: !!p.reversed,
@@ -357,6 +362,46 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
     frame,
     marginMode,
     positions,
+    pendingCloseOrders: Array.isArray(src.pendingCloseOrders)
+      ? src.pendingCloseOrders
+          .filter(
+            (o) =>
+              o &&
+              typeof o === 'object' &&
+              typeof o.id === 'string' &&
+              o.id.trim().length > 0 &&
+              ['Bot', 'Thủ công', 'Hedge'].includes(o.source) &&
+              [1, -1].includes(Number(o.side)) &&
+              Number.isFinite(Number(o.qty)) &&
+              Number(o.qty) > 0 &&
+              Number.isFinite(Number(o.limitPrice)) &&
+              Number(o.limitPrice) > 0
+          )
+          .slice(0, 50)
+          .map((o) => ({
+            id: String(o.id).trim().slice(0, 64),
+            ...(typeof o.closeId === 'string' && o.closeId.trim()
+              ? { closeId: String(o.closeId).trim().slice(0, 80) }
+              : {}),
+            source: o.source,
+            side: Number(o.side),
+            qty: Number(o.qty),
+            ratio: Number.isFinite(Number(o.ratio)) && Number(o.ratio) > 0 && Number(o.ratio) <= 1
+              ? Number(o.ratio)
+              : null,
+            limitPrice: Number(o.limitPrice),
+            reduceOnly: true,
+            createdAt: Number.isFinite(Number(o.createdAt)) ? Number(o.createdAt) : Date.now(),
+            reason: String(o.reason ?? 'Đóng Limit Reduce-Only').slice(0, 200),
+          }))
+      : [],
+    processedCloseIds: Array.isArray(src.processedCloseIds)
+      ? [...new Set(
+          src.processedCloseIds
+            .filter((x) => typeof x === 'string' && x.trim().length > 0)
+            .map((x) => x.trim().slice(0, 80))
+        )].slice(-200)
+      : [],
     logs,
     strategy,
     botMeta: {

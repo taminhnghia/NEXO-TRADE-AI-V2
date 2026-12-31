@@ -1,11 +1,15 @@
 'use strict';
 (()=>{
 const $=id=>document.getElementById(id),format=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:6}), money=n=>Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),set=(id,v)=>$(id).textContent=v;
-let pair=$('marketSymbol').value,frame=$('fFrame').value,bars=[],quote=null,fetching=false,token=0,historyOk=false,running=false,positions={Bot:null,"Thủ công":null},base=100,cash=100,closed=0,wins=0,locked=false,logs=[],lastSignal=0,pending=0,lastBar=0,cfg=null,note='Đợi dữ liệu thật.',coolUntil=0,lastPaint=0,cycle=0,session=Date.now(),targetHit=false,signalSide=0,storageIssue=false,storageKey="nexo-futures-v4";
+let pair=$('marketSymbol').value,frame=$('fFrame').value,bars=[],quote=null,fetching=false,token=0,historyOk=false,running=false,positions={Bot:null,"Thủ công":null},pendingCloseOrders=[],processedCloseIds=[],base=100,cash=100,closed=0,wins=0,locked=false,logs=[],lastSignal=0,pending=0,lastBar=0,cfg=null,note='Đợi dữ liệu thật.',coolUntil=0,lastPaint=0,cycle=0,session=Date.now(),targetHit=false,signalSide=0,storageIssue=false,storageKey="nexo-futures-v4";
 const ms=()=>({'1m':60000,'5m':300000,'15m':900000,'1H':3600000}[frame]),fresh=()=>quote&&quote.symbol===pair&&Date.now()-quote.ts<=20000&&quote.ts<=Date.now()+20000,validHistory=()=>historyOk&&bars.length>=80&&Date.now()-bars.at(-1).t<=2*ms()+15000;
 const active=()=>Object.values(positions).filter(Boolean),bot=()=>positions.Bot,manualPos=()=>positions["Thủ công"],any=()=>active().length>0,P=window.NexoPortfolio;
-function save(){try{localStorage.setItem(storageKey,JSON.stringify({base,cash,closed,wins,locked,targetHit,logs,positions,cycle,session,pair,frame,marginMode:window.NexoMarginMode.normalize($('fMode').value)}))}catch{storageIssue=true}}
-function restore(){try{let x=JSON.parse(localStorage.getItem(storageKey)||'null');if(!x||!Number.isFinite(x.base)||x.base<10||!Number.isFinite(x.cash)||!Array.isArray(x.logs))return;base=x.base;cash=x.cash;closed=x.closed||0;wins=x.wins||0;locked=!!x.locked;targetHit=!!x.targetHit;logs=x.logs.slice(0,5000);cycle=x.cycle||0;session=x.session||Date.now();$('fMode').value=window.NexoMarginMode.normalize(x.marginMode);if(['ZECUSDT','BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT'].includes(x.pair)){pair=x.pair;$('marketSymbol').value=pair;$('fPair').value=pair;set('fPairTitle',pair);$('exchangeLink').href='https://www.bitget.com/vi/futures/usdt/'+pair}if(['1m','5m','15m','1H'].includes(x.frame)){frame=x.frame;$('fFrame').value=frame}for(const candidate of x.positions?Object.values(x.positions):[x.pos]){if(candidate?.cfg&&Number.isFinite(candidate.qty)&&candidate.qty>0&&candidate.entry>0&&candidate.margin>0&&[1,-1].includes(candidate.side)&&['Bot','Thủ công'].includes(candidate.source)){candidate.cfg.mode=window.NexoMarginMode.normalize(candidate.cfg.mode);positions[candidate.source]=candidate}}
+function recordCloseId(id){if(!id||typeof id!=='string')return false;if(processedCloseIds.includes(id))return true;processedCloseIds.push(id);if(processedCloseIds.length>200)processedCloseIds=processedCloseIds.slice(-200);return false}
+function syncPendingAfterClose(source,remainingQty){if(!Array.isArray(pendingCloseOrders))pendingCloseOrders=[];pendingCloseOrders=remainingQty<=1e-9?pendingCloseOrders.filter(o=>o.source!==source):pendingCloseOrders.map(o=>o.source===source?{...o,qty:Math.min(o.qty,remainingQty)}:o).filter(o=>o.qty>1e-9)}
+function save(){try{localStorage.setItem(storageKey,JSON.stringify({base,cash,closed,wins,locked,targetHit,logs,positions,pendingCloseOrders,processedCloseIds,cycle,session,pair,frame,marginMode:window.NexoMarginMode.normalize($('fMode').value)}))}catch{storageIssue=true}}
+function restore(){try{let x=JSON.parse(localStorage.getItem(storageKey)||'null');if(!x||!Number.isFinite(x.base)||x.base<10||!Number.isFinite(x.cash)||!Array.isArray(x.logs))return;base=x.base;cash=x.cash;closed=x.closed||0;wins=x.wins||0;locked=!!x.locked;targetHit=!!x.targetHit;logs=x.logs.slice(0,5000);cycle=x.cycle||0;session=x.session||Date.now();$('fMode').value=window.NexoMarginMode.normalize(x.marginMode);if(['ZECUSDT','BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT'].includes(x.pair)){pair=x.pair;$('marketSymbol').value=pair;$('fPair').value=pair;set('fPairTitle',pair);$('exchangeLink').href='https://www.bitget.com/vi/futures/usdt/'+pair}if(['1m','5m','15m','1H'].includes(x.frame)){frame=x.frame;$('fFrame').value=frame}for(const candidate of x.positions?Object.values(x.positions):[x.pos]){if(candidate?.cfg&&Number.isFinite(candidate.qty)&&candidate.qty>0&&candidate.entry>0&&candidate.margin>0&&[1,-1].includes(candidate.side)&&['Bot','Thủ công','Hedge'].includes(candidate.source)){candidate.cfg.mode=window.NexoMarginMode.normalize(candidate.cfg.mode);positions[candidate.source]=candidate}}
+pendingCloseOrders=Array.isArray(x.pendingCloseOrders)?x.pendingCloseOrders.filter(o=>o&&o.id&&positions[o.source]&&Number(o.qty)>0&&Number(o.limitPrice)>0).slice(0,50):[];
+processedCloseIds=Array.isArray(x.processedCloseIds)?x.processedCloseIds.filter(s=>typeof s==='string'&&s.trim()).slice(-200):[];
 if(bot())cfg={...bot().cfg};if(x.marginMode==null&&any())$('fMode').value=active()[0].cfg.mode;note=any()?'Đã khôi phục vị thế ảo; BOT chưa tự mở lệnh.':'Đã khôi phục nhật ký. BOT chưa tự chạy.';$('fCapital').value=base}catch{storageIssue=true}}
 restore();
 function pause(msg){running=false;pending=0;note=msg;window.NexoNotify?.push(msg,/lỗ|lỗi|thiếu|không|mất|quá hạn|thanh lý/i.test(msg)?'bad':'info');save();render()}
@@ -43,7 +47,7 @@ $('edgeRun').onclick=()=>{try{if(!validHistory())throw Error('Cần dữ liệu 
 const unreal=(p)=>fresh()?(p?P.pnl(p,markPrice()):P.unreal(active(),markPrice())):0;
 function log(p,event,price,pl,qty,fee){logs.unshift({ts:quote.ts,session,cycle:p.id,source:p.source,symbol:pair,leverage:p.cfg.lev,marginLimit:p.cfg.margin,marginMode:window.NexoMarginMode.normalize(p.cfg.mode),event,side:p.side===1?'LONG':'SHORT',price,qty,fee,pl});if(logs.length>5000)logs.pop();window.NexoNotify?.push(p.source+' · '+window.NexoMarginMode.label(p.cfg.mode)+' · '+pair+' '+(p.side===1?'LONG':'SHORT')+' · '+event+' @ '+format(price)+' · P/L '+money(pl)+' USDT',event.startsWith('Vào')?'info':pl>=0?'good':'bad')}
 function liquidation(p){return p.cfg.mode==='cross'?P.crossPool(cash,active(),markPrice()||p.entry).price:window.NexoMarginMode.liquidation({entry:p.entry,qty:p.qty,side:p.side,mode:p.cfg.mode,cash,margin:p.margin})}
-function exit(p,q,event){if(positions[p.source]!==p||!fresh())return;let price=p.side===1?quote.b:quote.a;q=Math.min(q,p.qty);if(!(q>0))return;let pl=(price-p.entry)*q*p.side-price*q*p.cfg.fee;cash+=pl;p.real+=pl;p.margin*=1-q/p.qty;p.qty-=q;log(p,event,price,pl,q,price*q*p.cfg.fee);if(p.qty<1e-9){closed++;if(p.real>0)wins++;positions[p.source]=null;if(p.source==='Bot'){coolUntil=lastBar+ms();pending=0;if(botStats().streak>=2)pause('Bảo vệ vốn: BOT thua liên tiếp 2 vị thế; khóa BOT trong phiên này.')}if(p.source==='Bot'&&botCash()>=base*(1+p.cfg.target/100)&&!targetHit){targetHit=true;window.NexoNotify?.push('Đã đạt mục tiêu lợi nhuận phiên; BOT tiếp tục theo chiến lược.','good')}if(p.source==='Bot'&&running)note='BOT đã đóng vị thế; chờ tín hiệu tiếp theo.';if(p.source==='Bot'&&botCash()<=base*(1-p.cfg.risk/100)){locked=true;pause('Đã chạm giới hạn lỗ phiên.')}}save()}
+function exit(p,q,event){if(positions[p.source]!==p||!fresh())return;let price=p.side===1?quote.b:quote.a;q=Math.min(Math.max(0,q),p.qty);if(!(q>0))return;let full=q>=p.qty-1e-9||p.qty-q<1e-9;q=full?p.qty:q;let fee=price*q*p.cfg.fee,pl=(price-p.entry)*q*p.side-fee;cash+=pl;p.real+=pl;p.margin=full?0:Math.max(0,p.margin*(1-q/p.qty));p.qty=full?0:Math.max(0,p.qty-q);p.protectedQty=p.qty;log(p,event,price,pl,q,fee);syncPendingAfterClose(p.source,p.qty);if(full){closed++;if(p.real>0)wins++;positions[p.source]=null;if(p.source==='Bot'){coolUntil=lastBar+ms();pending=0;if(botStats().streak>=2)pause('Bảo vệ vốn: BOT thua liên tiếp 2 vị thế; khóa BOT trong phiên này.')}if(p.source==='Bot'&&botCash()>=base*(1+p.cfg.target/100)&&!targetHit){targetHit=true;window.NexoNotify?.push('Đã đạt mục tiêu lợi nhuận phiên; BOT tiếp tục theo chiến lược.','good')}if(p.source==='Bot'&&running)note='BOT đã đóng vị thế; chờ tín hiệu tiếp theo.';if(p.source==='Bot'&&botCash()<=base*(1-p.cfg.risk/100)){locked=true;pause('Đã chạm giới hạn lỗ phiên.')}}save()}
 function open(side,source,config){
  if(positions[source])throw Error('Đã có vị thế '+source);
  const price=side===1?quote.a:quote.b,notional=config.margin*config.lev,qty=notional/price,fee=notional*config.fee,stop=config.manualProtection?.stop??price*(1-side*config.sl);
@@ -70,6 +74,21 @@ function process(){
  if(P.crossPool(cash,active(),mark).breached){for(const p of active().filter(p=>p.cfg.mode==='cross'))exit(p,p.qty,'Thanh lý Cross ước tính');locked=true;pause('Đã thanh lý Cross giả lập; khóa mở lệnh.')}
  for(const p of active().filter(p=>p.cfg.mode!=='cross')){let liq=liquidation(p);if(liq>0&&p.side*(mark-liq)<=0){exit(p,p.qty,'Thanh lý Isolated ước tính');locked=true;pause('Đã thanh lý giả lập; khóa mở lệnh.')}}
  for(const p of active())manage(p);
+ if(pendingCloseOrders.length&&window.NexoPositionClose?.shouldTriggerLimitClose){
+  for(const ord of [...pendingCloseOrders]){
+   const p=positions[ord.source];
+   if(!p){pendingCloseOrders=pendingCloseOrders.filter(x=>x.id!==ord.id);save();continue}
+   if(window.NexoPositionClose.shouldTriggerLimitClose(ord,quote)){
+    pendingCloseOrders=pendingCloseOrders.filter(x=>x.id!==ord.id);
+    const execPrice=p.side===1?quote.b:quote.a;
+    const qty=Math.min(Number(ord.qty),p.qty);
+    if(qty>0){
+     exit(p,qty,'LIMIT CLOSE');
+     window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'partial-close',source:ord.source,qty,price:execPrice,reduceOnly:true,pendingOrderId:ord.id,closeId:`trig_${ord.id}`,reason:ord.reason||'Khớp Limit Reduce-Only'}}));
+    }
+   }
+  }
+ }
  if(bot()&&botCash()+unreal(bot())<=base*(1-bot().cfg.risk/100)){locked=true;const p=bot();exit(p,p.qty,'Hạn mức lỗ phiên BOT');pause('Đã đóng vị thế BOT và khóa BOT vì giới hạn lỗ phiên.');return}
  if(running&&validHistory()&&!bot()&&!locked&&pending&&lastBar>=coolUntil){try{if(botStats().streak>=2){pause('Bảo vệ vốn: hai lần lỗ BOT liên tiếp; phiên đã khóa BOT.');return}let next=protectedConfig();if(next)open(pending,'Bot',next)}catch(e){pause(e.message)}}
 }
@@ -91,9 +110,9 @@ for(let id of ['mStop','mTake','mMargin','mLev','fMargin','fLev','fTp','fSl','fF
 $('fMode').addEventListener('change',()=>{save();render()});
 $('fStart').onclick=()=>{try{cfg=bot()?{...bot().cfg}:read();if(botStats().streak>=2)throw Error('BOT đã khóa do hai vị thế thua liên tiếp; kiểm tra nhật ký trước khi tạo phiên mới.');if(!fresh()||!validHistory()||!Number.isFinite(quote.mark)||quote.mark<=0||locked)throw Error('Cần dữ liệu mới và phiên chưa khóa.');running=true;lastSignal=bars.at(-1).t;pending=0;note='Bot đang chờ nến tiếp theo đóng.';window.NexoNotify?.push('BOT đã bắt đầu · '+pair+' · '+frame);render()}catch(e){pause(e.message)}};
 $('fStop').onclick=()=>pause('Đã dừng vào tự động; các vị thế hiện tại vẫn được theo dõi khi có giá mới.');
-$('fClose').onclick=()=>{if(manualPos()&&fresh()){let p=manualPos();exit(p,p.qty,'Đóng thủ công');note='Đã đóng vị thế thủ công ảo.';render();draw()}};
-$('fCloseBot').onclick=()=>{if(bot()&&fresh()){let p=bot();exit(p,p.qty,'Đóng BOT thủ công');pause('Đã đóng vị thế BOT ảo và dừng mở mới.');draw()}};
-$('fCloseAll').onclick=()=>{if(any()&&fresh()){for(const p of active())exit(p,p.qty,'Đóng tất cả thủ công');pause('Đã đóng tất cả vị thế ảo.');draw()}};
+$('fClose').onclick=()=>{if(!manualPos())return;if(window.NexoPositionClose?.open)window.NexoPositionClose.open({source:'Thủ công',mode:'single',defaultRatio:1});else if(fresh()){let p=manualPos();exit(p,p.qty,'Đóng thủ công');note='Đã đóng vị thế thủ công ảo.';render();draw()}};
+$('fCloseBot').onclick=()=>{if(!bot())return;if(window.NexoPositionClose?.open)window.NexoPositionClose.open({source:'Bot',mode:'single',defaultRatio:1});else if(fresh()){let p=bot();exit(p,p.qty,'Đóng BOT thủ công');pause('Đã đóng vị thế BOT ảo và dừng mở mới.');draw()}};
+$('fCloseAll').onclick=()=>{if(!any())return;if(window.NexoPositionClose?.open)window.NexoPositionClose.open({mode:'group',group:'ALL'});else if(fresh()){for(const p of active())exit(p,p.qty,'Đóng tất cả thủ công');pause('Đã đóng tất cả vị thế ảo.');draw()}};
 function manual(side){try{if(manualPos()||!fresh()||!Number.isFinite(quote.mark)||quote.mark<=0)throw Error('Kiểm tra vị thế thủ công, dữ liệu và trạng thái phiên trước khi mở.');let config=read(true),stop=$('mStop').value,take=$('mTake').value;if(stop||take){if(!stop||!take)throw Error('Điền cả SL và TP thủ công.');let entry=side===1?quote.a:quote.b;config.manualProtection=window.NexoManual.validate({side,entry,bid:quote.b,ask:quote.a,stop:Number(stop),target:Number(take),qty:config.margin*config.lev/entry,fee:config.fee,base,cash:cash-P.riskReserve(active()),risk:config.risk,enforceSessionRisk:false})}open(side,'Thủ công',config);note='Vị thế thủ công ảo đã mở; BOT hoạt động độc lập.';render();draw()}catch(e){note=e.message;window.NexoNotify?.push(e.message,'bad');render()}}
 $('mEditApply').onclick=()=>{try{let p=manualPos();if(!p||!fresh())throw Error('Chỉ chỉnh vị thế thủ công khi giá mới.');let protection=window.NexoManual.validate({side:p.side,entry:p.entry,bid:quote.b,ask:quote.a,stop:Number($('mEditStop').value),target:Number($('mEditTake').value),qty:p.qty,fee:p.cfg.fee,base,cash:cash-P.riskReserve(active().filter(x=>x!==p)),risk:p.cfg.risk,opening:false,enforceSessionRisk:false});p.cfg.manualProtection=protection;p.stop=protection.stop;save();window.NexoNotify?.push('Đã cập nhật SL '+format(p.stop)+' / TP '+format(protection.target)+' · '+pair,'good');render();draw()}catch(e){window.NexoNotify?.push(e.message,'bad')}};
 $('fLong').onclick=()=>manual(1);$('fShort').onclick=()=>manual(-1);
@@ -211,12 +230,63 @@ function draw(){
    return{ok:true};
   },
   closePosition:(source,ratio,reason)=>{
-   const p=positions[source];if(!p||!fresh())return{ok:false,message:'Cần báo giá mới để đóng vị thế.'};
-   const q=ratio>=0.9999?p.qty:p.qty*ratio;
-   exit(p,q,ratio>=0.9999?'MANUAL CLOSE':'PARTIAL CLOSE');
-   note=reason||'Đã đóng vị thế từ biểu đồ.';
+   return window.NexoChartBridge.closePositionAdvanced({source,ratio,orderType:'market',reason});
+  },
+  closePositionAdvanced:({source,ratio,qty,orderType='market',limitPrice,closeId,reason}={})=>{
+   const p=positions[source];
+   if(!p)return{ok:false,message:'Không có vị thế đang mở.'};
+   const cid=typeof closeId==='string'&&closeId.trim()?closeId.trim():`cls_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
+   if(recordCloseId(cid))return{ok:true,idempotent:true};
+   const hasQty=qty!==undefined&&qty!==null&&qty!=='';
+   const requestedQty=hasQty?Number(qty):p.qty*Number(ratio??1);
+   if(!Number.isFinite(requestedQty)||requestedQty<=0)return{ok:false,message:'Khối lượng đóng phải lớn hơn 0.'};
+   // Strict Reduce-Only clamp: never exceed open size or flip opposite.
+   const clampedQty=Math.min(requestedQty,p.qty);
+   const effectiveRatio=Math.min(1,clampedQty/p.qty);
+   if(orderType==='limit'){
+    const lp=Number(limitPrice);
+    if(!Number.isFinite(lp)||lp<=0)return{ok:false,message:'Giá Limit đóng phải lớn hơn 0.'};
+    const ord={id:`lclose_${Date.now()}_${Math.random().toString(36).slice(2,7)}`,closeId:cid,source,side:p.side,qty:clampedQty,ratio:effectiveRatio,limitPrice:lp,reduceOnly:true,createdAt:Date.now(),reason:reason||`Đóng Limit Reduce-Only @ ${format(lp)}`};
+    pendingCloseOrders=[ord,...pendingCloseOrders].slice(0,50);
+    note=`Đã đặt lệnh Limit đóng ${source} (Reduce-Only) @ ${format(lp)}`;
+    window.NexoNotify?.push(note,'info');
+    save();render();draw();
+    window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'limit-close',id:ord.id,closeId:cid,source,side:p.side,qty:clampedQty,ratio:effectiveRatio,limitPrice:lp,reduceOnly:true,reason:ord.reason}}));
+    return{ok:true,order:ord};
+   }
+   if(!fresh())return{ok:false,message:'Cần báo giá mới để đóng vị thế.'};
+   const execPrice=p.side===1?quote.b:quote.a;
+   const full=clampedQty>=p.qty-1e-9||p.qty-clampedQty<1e-9;
+   exit(p,full?p.qty:clampedQty,full?'MANUAL CLOSE':'PARTIAL CLOSE');
+   note=reason||(full?'Đã đóng toàn bộ vị thế (Reduce-Only).':`Đã đóng ${Math.round(effectiveRatio*100)}% vị thế (Reduce-Only).`);
+   if(source==='Bot'&&full&&running)pause('Đã đóng vị thế BOT và dừng mở mới.');
    save();render();draw();
-   window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'partial-close',source,ratio,price:p.side===1?quote.b:quote.a,reason}}));
+   window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'partial-close',source,ratio:hasQty?undefined:effectiveRatio,qty:hasQty?clampedQty:undefined,price:execPrice,reduceOnly:true,closeId:cid,reason:note}}));
+   return{ok:true,reduceOnly:true,closedFull:full};
+  },
+  batchClosePositions:({group,closeId,reason}={})=>{
+   if(!fresh())return{ok:false,message:'Cần báo giá mới để đóng theo nhóm.'};
+   const g=String(group||'ALL').toUpperCase();
+   const cid=typeof closeId==='string'&&closeId.trim()?closeId.trim():`grp_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
+   if(recordCloseId(cid))return{ok:true,idempotent:true,closedCount:0};
+   const matched=window.NexoPositionClose?.filterGroupPositions?window.NexoPositionClose.filterGroupPositions(active(),g,quote):active().filter(p=>g==='ALL'||(g==='LONG'&&p.side===1)||(g==='SHORT'&&p.side===-1));
+   if(!matched.length)return{ok:false,message:'Không có vị thế khớp nhóm đã chọn.'};
+   const pricesBySource={};
+   for(const p of matched){pricesBySource[p.source]=p.side===1?quote.b:quote.a;exit(p,p.qty,`Đóng nhóm ${g}`)}
+   note=reason||`Đã đóng ${matched.length} vị thế (${g} · Reduce-Only).`;
+   if(matched.some(p=>p.source==='Bot')&&running)pause('Đã đóng vị thế BOT theo nhóm và dừng mở mới.');
+   save();render();draw();
+   window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'batch-close',group:g,price:markPrice(),pricesBySource,reduceOnly:true,closeId:cid,reason:note}}));
+   return{ok:true,closedCount:matched.length,reduceOnly:true};
+  },
+  getPendingCloseOrders:()=>pendingCloseOrders.slice(),
+  cancelLimitClose:(id)=>{
+   const before=pendingCloseOrders.length;
+   pendingCloseOrders=pendingCloseOrders.filter(o=>o.id!==id);
+   if(pendingCloseOrders.length===before)return{ok:false};
+   note='Đã hủy lệnh Limit đóng chờ khớp.';
+   save();render();draw();
+   window.dispatchEvent(new CustomEvent('nexo-chart-trade',{detail:{action:'cancel-limit-close',id}}));
    return{ok:true};
   },
   placeOrderAtPrice:(side,margin,lev,stop,target,reason)=>{

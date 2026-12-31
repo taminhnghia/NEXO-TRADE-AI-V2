@@ -919,6 +919,9 @@
       const actionMap = {
         'adjust-protection': '/api/sync/adjust-protection',
         'partial-close': '/api/sync/partial-close',
+        'limit-close': '/api/sync/limit-close',
+        'cancel-limit-close': '/api/sync/cancel-limit-close',
+        'batch-close': '/api/sync/batch-close',
         'place-chart-order': '/api/sync/place-chart-order',
       };
       const url = actionMap[detail.action];

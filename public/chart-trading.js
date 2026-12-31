@@ -697,9 +697,13 @@
                   type: 'button',
                   class: 'nexo-ct-mini',
                   text: '50%',
-                  title: 'Đóng 50% vị thế',
+                  title: 'Đóng một phần (mở bảng chọn tỷ lệ / khối lượng)',
                   onclick: (ev) => {
                     ev.stopPropagation();
+                    if (window.NexoPositionClose?.open) {
+                      window.NexoPositionClose.open({ source: p.source, mode: 'single', defaultRatio: 0.5 });
+                      return;
+                    }
                     showConfirm(
                       `Đóng 50% (${srcLabel})`,
                       `Giá tham chiếu ${fmtP(mark)} · P/L dự kiến ${fmtU((pnl || 0) * 0.5)} USDT`,
@@ -711,9 +715,13 @@
                   type: 'button',
                   class: 'nexo-ct-mini danger',
                   text: 'Đóng',
-                  title: 'Đóng 100% vị thế',
+                  title: 'Mở bảng đóng lệnh linh hoạt (Market / Limit / Nhóm)',
                   onclick: (ev) => {
                     ev.stopPropagation();
+                    if (window.NexoPositionClose?.open) {
+                      window.NexoPositionClose.open({ source: p.source, mode: 'single', defaultRatio: 1 });
+                      return;
+                    }
                     showConfirm(
                       `Đóng 100% (${srcLabel})`,
                       `Giá tham chiếu ${fmtP(mark)} · P/L dự kiến ${fmtU(pnl || 0)} USDT`,
