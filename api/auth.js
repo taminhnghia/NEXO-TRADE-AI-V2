@@ -19,11 +19,28 @@ import { getRuntime } from './_lib/runtime.js';
 export function createAuthHandler(deps = {}) {
   return async function handler(req, res) {
     const { storage } = deps.storage ? deps : getRuntime();
-    await storage.init();
+    try {
+      await storage.init();
+    } catch (err) {
+      return sendJson(res, 503, {
+        ok: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: err?.message || 'Không kết nối được Neon PostgreSQL.',
+      });
+    }
     const action = req._nexoAction || getAction(req, req.method === 'DELETE' ? 'revoke' : 'status');
     const body = await readJsonBody(req);
     const now = deps.now ? deps.now() : Date.now();
     const storageInfo = storage.getInfo();
+    if (storageInfo.backend === 'neon-postgres' && !storageInfo.connected) {
+      return sendJson(res, 503, {
+        ok: false,
+        error: 'DATABASE_UNAVAILABLE',
+        message: storageInfo.warning || 'Không kết nối được Neon PostgreSQL.',
+        storageBackend: storageInfo.backend,
+        storageConnected: false,
+      });
+    }
 
     // GET /api/auth?action=status|sessions
     if (req.method === 'GET') {

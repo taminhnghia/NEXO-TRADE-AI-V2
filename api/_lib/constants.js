@@ -1,7 +1,7 @@
-export const APP_VERSION = '5.9.0';
+export const APP_VERSION = '5.9.2';
 export const BASELINE_VERSION = '5.8.4';
 
-// Hard safety invariants — live exchange execution is permanently OFF in V5.9.0.
+// Hard safety invariants — live exchange execution is permanently OFF in V5.9.2.
 export const PAPER_ONLY = true;
 export const LIVE_TRADING_ENABLED = false;
 
@@ -11,9 +11,12 @@ export const BOT_LOCK_ID = 'nexo-primary-bot';
 // Strict 48-hour re-authentication window (never extended by heartbeat/refresh).
 export const AUTH_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 
-// ONE BOT - ONE SESSION lease & background tick timing.
+// ONE BOT - ONE SESSION lease & distributed server execution lock timing.
 export const BOT_LEASE_TTL_MS = 60 * 1000;
+export const BOT_EXEC_LEASE_TTL_MS = 25 * 1000;
 export const BOT_TICK_INTERVAL_MS = 15 * 1000;
+export const BOT_TICK_STALE_MS_IN_PROCESS = 60 * 1000;
+export const BOT_TICK_STALE_MS_CRON = 5 * 60 * 1000;
 export const QUOTE_FRESH_MS = 20 * 1000;
 
 export const ALLOWED_SYMBOLS = ['ZECUSDT', 'BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XRPUSDT'];
@@ -88,7 +91,15 @@ export function defaultBotLock(now = Date.now(), runtimeMode = 'SERVER_IN_PROCES
     ownerSessionId: null,
     ownerDevice: null,
     leaseUntil: null,
+    // Separated heartbeats: browser presence vs actual server tick execution.
     lastHeartbeatAt: null,
+    lastClientHeartbeatAt: null,
+    lastServerHeartbeatAt: null,
+    // Distributed execution lock & fencing token for stale-tick rejection.
+    execId: null,
+    execLeaseUntil: null,
+    fencingToken: 0,
+    processedExecIds: [],
     startedAt: null,
     pausedAt: null,
     stoppedAt: now,
@@ -100,6 +111,95 @@ export function defaultBotLock(now = Date.now(), runtimeMode = 'SERVER_IN_PROCES
     revision: 1,
     updatedAt: now,
   };
+}
+
+export function getTickStaleThresholdMs(runtimeMode = 'SERVER_IN_PROCESS') {
+  const fromEnv = Number(process.env.BOT_TICK_STALE_MS);
+  if (Number.isFinite(fromEnv) && fromEnv >= 15_000 && fromEnv <= 24 * 60 * 60 * 1000) {
+    return fromEnv;
+  }
+  return runtimeMode === 'VERCEL_CRON_COMPAT' ? BOT_TICK_STALE_MS_CRON : BOT_TICK_STALE_MS_IN_PROCESS;
+}
+
+export function computeBotExecutionHealth(bot, now = Date.now()) {
+  if (!bot) {
+    return {
+      effectiveState: 'DISCONNECTED',
+      isHealthy: false,
+      tickOverdue: true,
+      lastServerTickAt: null,
+      tickAgeMs: null,
+      staleThresholdMs: BOT_TICK_STALE_MS_IN_PROCESS,
+      reason: 'Không đọc được trạng thái BOT từ server.',
+    };
+  }
+  const staleThresholdMs = getTickStaleThresholdMs(bot.runtimeMode);
+  const lastServerTickAt = bot.lastServerHeartbeatAt ?? bot.lastTickAt ?? null;
+  const tickAgeMs = lastServerTickAt ? Math.max(0, now - Number(lastServerTickAt)) : null;
+
+  if (bot.state !== 'RUNNING') {
+    return {
+      effectiveState: bot.state,
+      isHealthy: bot.state !== 'STALE',
+      tickOverdue: false,
+      lastServerTickAt,
+      tickAgeMs,
+      staleThresholdMs,
+      reason: bot.state === 'STALE' ? (bot.lastError || 'Phiên BOT bị gián đoạn.') : null,
+    };
+  }
+
+  // Never report RUNNING as healthy if server tick has never run (beyond grace) or is overdue.
+  const startRef = bot.startedAt ?? bot.updatedAt ?? now;
+  const graceExpired = now - startRef > staleThresholdMs;
+  const tickOverdue = lastServerTickAt ? tickAgeMs > staleThresholdMs : graceExpired;
+
+  if (tickOverdue) {
+    return {
+      effectiveState: 'STALE',
+      isHealthy: false,
+      tickOverdue: true,
+      lastServerTickAt,
+      tickAgeMs,
+      staleThresholdMs,
+      reason: lastServerTickAt
+        ? `Nhịp server quá hạn (${Math.round(tickAgeMs / 1000)}s > ${Math.round(staleThresholdMs / 1000)}s).`
+        : 'BOT chưa ghi nhận nhịp thực thi server.',
+    };
+  }
+
+  return {
+    effectiveState: 'RUNNING',
+    isHealthy: true,
+    tickOverdue: false,
+    lastServerTickAt,
+    tickAgeMs,
+    staleThresholdMs,
+    reason: null,
+  };
+}
+
+export function isValidClosedBars(bars, ms, now = Date.now(), minBars = 80) {
+  if (!Array.isArray(bars) || bars.length < minBars) return false;
+  for (let i = 0; i < bars.length; i++) {
+    const x = bars[i];
+    if (!x || ![x.t, x.o, x.h, x.l, x.c].every(Number.isFinite)) return false;
+    if (x.l <= 0 || x.h < Math.max(x.o, x.c) || x.l > Math.min(x.o, x.c)) return false;
+    if (x.t + ms > now) return false; // Must be strictly closed candle.
+    if (i > 0 && x.t - bars[i - 1].t !== ms) return false; // Contiguous spacing.
+  }
+  const latest = bars.at(-1);
+  return now - latest.t <= 2 * ms + 15_000;
+}
+
+export function isValidFreshQuote(quote, expectedSymbol, now = Date.now()) {
+  if (!quote || typeof quote !== 'object') return false;
+  if (expectedSymbol && quote.symbol !== expectedSymbol) return false;
+  const { p, b, a, mark, ts } = quote;
+  if (![p, b, a, mark, ts].every(Number.isFinite)) return false;
+  if (p <= 0 || b <= 0 || a <= 0 || mark <= 0 || a < b) return false;
+  if (Math.abs(now - ts) > QUOTE_FRESH_MS) return false;
+  return true;
 }
 
 export function logEventKey(x) {

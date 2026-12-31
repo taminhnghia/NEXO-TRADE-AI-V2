@@ -1,7 +1,7 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V5.9.0 — Non-invasive Cloud Sync, 48h Auth & ONE BOT - ONE SESSION overlay.
-  // Preserves 100% of V5.8.4 UI, layout, calculations, whitepaper, and localStorage compatibility.
+  // NEXO Trade AI V5.9.2 — Compact unified Cloud & BOT status cluster (non-invasive).
+  // Preserves 100% of V5.8.4 trading UI, layout, calculations, whitepaper, and localStorage compatibility.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
   const LEGACY_KEY = 'nexo-futures-v4';
   const CSRF_HEADER = { 'X-Requested-With': 'NEXOTradeAI' };
@@ -15,6 +15,7 @@
     auth: null,
     sync: null,
     bot: null,
+    executionHealth: null,
     logs: [],
     sessions: [],
     storage: null,
@@ -27,6 +28,15 @@
     Number.isFinite(Number(ts)) && Number(ts) > 0
       ? new Date(Number(ts)).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })
       : '—';
+
+  const fmtShortAge = (ts) => {
+    if (!Number.isFinite(Number(ts)) || Number(ts) <= 0) return 'chưa có';
+    const sec = Math.max(0, Math.floor((Date.now() - Number(ts)) / 1000));
+    if (sec < 60) return `${sec}s`;
+    const m = Math.floor(sec / 60);
+    if (m < 60) return `${m}p`;
+    return `${Math.floor(m / 60)}g`;
+  };
 
   const fmtRemaining = (ms) => {
     const s = Math.max(0, Math.floor(Number(ms || 0) / 1000));
@@ -141,11 +151,45 @@
     render();
   }
 
+  function botVisualStatus() {
+    if (!state.auth) return { dot: 'warn', text: 'Cloud: kết nối…', short: 'BOT: —' };
+    if (state.storage && state.storage.connected === false) {
+      return { dot: 'bad', text: 'Mất kết nối Cloud', short: 'Mất kết nối' };
+    }
+    if (!state.auth.authenticated) {
+      return {
+        dot: 'warn',
+        text: state.auth.needsSetup ? 'Thiết lập Cloud' : 'Cloud · Chưa đăng nhập',
+        short: 'BOT: —',
+      };
+    }
+    if (state.auth.authExpired48h) {
+      return { dot: 'bad', text: 'Hết hạn 48h', short: 'Tạm dừng mở mới' };
+    }
+    const eff = state.executionHealth?.effectiveState || state.bot?.state || 'STOPPED';
+    const healthy = state.executionHealth?.isHealthy !== false;
+    const tickAge = fmtShortAge(state.executionHealth?.lastServerTickAt ?? state.bot?.lastServerHeartbeatAt ?? state.bot?.lastTickAt);
+    if (eff === 'RUNNING' && healthy) {
+      return { dot: 'ok', text: `BOT hoạt động · ${tickAge}`, short: 'Hoạt động' };
+    }
+    if (eff === 'STALE' || state.executionHealth?.tickOverdue) {
+      return { dot: 'bad', text: `BOT mất kết nối · ${tickAge}`, short: 'Mất kết nối (quá hạn)' };
+    }
+    if (eff === 'PAUSED') {
+      return { dot: 'warn', text: `BOT tạm dừng · ${tickAge}`, short: 'Tạm dừng' };
+    }
+    return {
+      dot: state.auth.storageBackend === 'neon-postgres' ? 'ok' : 'warn',
+      text: `Cloud · BOT dừng · ${tickAge}`,
+      short: 'Tạm dừng',
+    };
+  }
+
   function injectStyles() {
     if (document.getElementById('nexoCloudStyles')) return;
     const style = el('style', { id: 'nexoCloudStyles' });
     style.textContent = `
-#cloudSyncBtn{background:#182b39;border:1px solid #385264;color:#d5e8f2;border-radius:6px;padding:7px 10px;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+#cloudSyncBtn{background:#182b39;border:1px solid #385264;color:#d5e8f2;border-radius:6px;padding:6px 9px;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 #cloudSyncBtn:hover{border-color:#6be0c6;color:#8af0cd}
 #cloudSyncDot{width:8px;height:8px;border-radius:50%;background:#6e8394;display:inline-block;flex-shrink:0}
 #cloudSyncDot.ok{background:#6be0c6}
@@ -155,9 +199,13 @@
 #cloudSyncPanel{position:fixed;right:14px;top:52px;z-index:1350;width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 68px);display:flex;flex-direction:column;background:#101d2a;border:1px solid #3e596a;border-radius:12px;box-shadow:0 14px 40px #000b;color:#dceaf3;font-size:13px;overflow:hidden}
 .nexo-cs-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;background:#142332;border-bottom:1px solid #2b3f4e;flex-shrink:0}
 .nexo-cs-head strong{font-size:14px;color:#edf7fb}
-.nexo-cs-body{padding:12px 13px;overflow-y:auto;display:flex;flex-direction:column;gap:11px}
+.nexo-cs-body{padding:12px 13px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
 .nexo-cs-card{background:#0d1722;border:1px solid #293c4a;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:7px}
-.nexo-cs-card h4{margin:0;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:#8eb0c3;display:flex;justify-content:space-between;align-items:center}
+.nexo-cs-card h4{margin:0;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:#8eb0c3;display:flex;justify-content:space-between;align-items:center;gap:6px}
+.nexo-cs-cluster{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.nexo-cs-cell{background:#11202e;border:1px solid #263a49;border-radius:6px;padding:6px 7px;min-width:0}
+.nexo-cs-cell span{display:block;font-size:10px;color:#89a4b6}
+.nexo-cs-cell b{display:block;font-size:11px;color:#edf7fb;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .nexo-cs-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .nexo-cs-kv{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:#b8cbd8}
 .nexo-cs-kv b{color:#edf7fb;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
@@ -170,50 +218,32 @@
 .nexo-cs-msg{padding:8px 10px;border-radius:6px;font-size:12px;line-height:1.4;border:1px solid #355062;background:#122434;color:#d6e9f5}
 .nexo-cs-msg.good{border-color:#3a8979;background:#10302b;color:#9ef2db}
 .nexo-cs-msg.bad{border-color:#8a3d4d;background:#321720;color:#ffb4c0}
-.nexo-cs-badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;background:#1e3342;color:#b7d1df;letter-spacing:.03em}
+.nexo-cs-badge{font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;background:#1e3342;color:#b7d1df;letter-spacing:.03em;white-space:nowrap}
 .nexo-cs-badge.good{background:#13443c;color:#7ef0d2}
 .nexo-cs-badge.warn{background:#473818;color:#f3cb78}
 .nexo-cs-badge.bad{background:#4b1f2a;color:#ffa3b0}
 .nexo-cs-list{display:flex;flex-direction:column;gap:5px;max-height:140px;overflow-y:auto}
 .nexo-cs-item{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11px;padding:5px 6px;background:#101e2b;border-radius:5px;border:1px solid #223544}
-@media(max-width:650px){#cloudSyncBtn{font-size:11px;padding:5px 7px;gap:4px}#cloudSyncPanel{top:46px;right:8px;width:calc(100vw - 16px)}}
+@media(max-width:650px){#cloudSyncBtn{font-size:10px;padding:4px 6px;gap:4px}#cloudSyncPanel{top:46px;right:8px;width:calc(100vw - 16px)}.nexo-cs-cluster{grid-template-columns:1fr}}
     `;
     document.head.append(style);
   }
 
   function updateButton() {
-    const btn = document.getElementById('cloudSyncBtn');
     const dot = document.getElementById('cloudSyncDot');
     const label = document.getElementById('cloudSyncLabel');
-    if (!btn || !dot || !label) return;
-    dot.className = '';
-    if (!state.auth) {
-      label.textContent = 'Cloud V5.9';
-      return;
-    }
-    if (!state.auth.authenticated) {
-      dot.className = 'warn';
-      label.textContent = state.auth.needsSetup ? 'Thiết lập Cloud' : 'Đăng nhập Cloud';
-      return;
-    }
-    if (state.auth.authExpired48h) {
-      dot.className = 'bad';
-      label.textContent = 'Hết hạn 48h';
-      return;
-    }
-    if (state.bot?.state === 'RUNNING') {
-      dot.className = 'ok';
-      label.textContent = 'Cloud · BOT ON';
-      return;
-    }
-    dot.className = state.auth.storageBackend === 'neon-postgres' ? 'ok' : 'warn';
-    label.textContent = state.auth.storageBackend === 'neon-postgres' ? 'Neon Sync' : 'Cloud Preview';
+    if (!dot || !label) return;
+    const vs = botVisualStatus();
+    dot.className = vs.dot;
+    label.textContent = vs.text;
   }
 
   async function refreshStatus() {
     const r = await api('/api/auth/status');
     if (!r.ok) {
-      setMsg('Không kết nối được server API V5.9.0.', 'bad');
+      state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
+      setMsg(r.data?.message || 'Không kết nối được server API V5.9.2.', 'bad');
+      updateButton();
       return;
     }
     state.auth = r.data;
@@ -228,6 +258,7 @@
     } else {
       state.sync = null;
       state.bot = null;
+      state.executionHealth = null;
       state.logs = [];
     }
     updateButton();
@@ -240,6 +271,8 @@
       if (r.status === 401) {
         bearerToken = null;
         if (state.auth) state.auth.authenticated = false;
+      } else if (r.status === 503) {
+        state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Neon' };
       }
       if (!silent) setMsg(r.data?.message || 'Không tải được trạng thái Cloud.', 'bad');
       updateButton();
@@ -248,6 +281,7 @@
     }
     state.sync = r.data.workspace;
     state.bot = r.data.bot;
+    state.executionHealth = r.data.executionHealth || null;
     state.logs = Array.isArray(r.data.logs) ? r.data.logs : [];
     state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
     state.storage = r.data.storage || state.storage;
@@ -270,10 +304,9 @@
     }
     state.loading = true;
     render();
-    const strategy = collectCurrentStrategyFromDom();
     const r = await api('/api/sync/import-legacy', {
       method: 'POST',
-      body: { legacy: { ...legacy, strategy } },
+      body: { legacy: { ...legacy, strategy: collectCurrentStrategyFromDom() } },
     });
     state.loading = false;
     if (!r.ok) {
@@ -282,7 +315,7 @@
     }
     state.sync = r.data.workspace;
     setMsg(
-      `Đã đồng bộ an toàn lên Cloud (+${r.data.addedEvents} sự kiện mới, ${r.data.preservedCloud ? 'giữ nguyên dữ liệu Cloud hiện có' : 'khởi tạo từ thiết bị'}).`,
+      `Đã đồng bộ an toàn lên Cloud (+${r.data.addedEvents} sự kiện mới, ${r.data.preservedCloud ? 'giữ nguyên dữ liệu Cloud' : 'khởi tạo từ thiết bị'}).`,
       'good'
     );
     await pullSync(true);
@@ -305,9 +338,7 @@
     });
     state.loading = false;
     if (!r.ok) {
-      if (r.status === 409 && r.data?.workspace) {
-        state.sync = r.data.workspace;
-      }
+      if (r.status === 409 && r.data?.workspace) state.sync = r.data.workspace;
       setMsg(r.data?.message || 'Không thể lưu trạng thái lên Cloud.', 'bad');
       return;
     }
@@ -319,10 +350,15 @@
   function restoreCloudToBrowser() {
     if (!state.sync?.state) return;
     const local = readLegacyLocal();
-    const hasLocal = local && ((local.logs && local.logs.length > 0) || local.positions?.Bot || local.positions?.['Thủ công']);
+    const hasLocal =
+      local && ((local.logs && local.logs.length > 0) || local.positions?.Bot || local.positions?.['Thủ công']);
     if (
       hasLocal &&
-      !confirm('Áp dụng bản Cloud (rev ' + state.sync.revision + ') xuống trình duyệt này và tải lại giao diện? Hãy đảm bảo bạn đã nhập nhật ký cục bộ lên Cloud trước đó nếu cần.')
+      !confirm(
+        'Áp dụng bản Cloud (rev ' +
+          state.sync.revision +
+          ') xuống trình duyệt này và tải lại giao diện? Hãy đảm bảo bạn đã nhập nhật ký cục bộ lên Cloud nếu cần.'
+      )
     ) {
       return;
     }
@@ -343,11 +379,13 @@
     state.loading = false;
     if (!r.ok) {
       if (r.data?.bot) state.bot = r.data.bot;
+      if (r.data?.executionHealth) state.executionHealth = r.data.executionHealth;
       setMsg(r.data?.message || `Thao tác ${action.toUpperCase()} không thành công.`, 'bad');
       updateButton();
       return;
     }
     state.bot = r.data.bot;
+    state.executionHealth = r.data.executionHealth || state.executionHealth;
     setMsg(`Trạng thái BOT: ${state.bot.state}${r.data.idempotent ? ' (idempotent)' : ''}.`, 'good');
     manageHeartbeat();
     await pullSync(true);
@@ -356,7 +394,10 @@
   async function runServerTick() {
     state.loading = true;
     render();
-    const r = await api('/api/bot/tick', { method: 'POST' });
+    const r = await api('/api/bot/tick', {
+      method: 'POST',
+      body: { execId: makeActionId('manual') },
+    });
     state.loading = false;
     if (!r.ok) {
       setMsg(r.data?.message || 'Nhịp server chưa thực thi được.', 'bad');
@@ -365,7 +406,7 @@
     }
     const detail = r.data.skipped
       ? `Bỏ qua nhịp (${r.data.reason}).`
-      : `Đã chạy nhịp server · ${r.data.actionsTaken?.length || 0} thao tác.`;
+      : `Đã thực thi nhịp server (fence #${r.data.fencingToken ?? '—'}) · ${r.data.actionsTaken?.length || 0} thao tác.`;
     setMsg(detail, 'good');
     await pullSync(true);
   }
@@ -385,6 +426,7 @@
     }
   }
 
+  // Browser presence heartbeat only — never extends 48h auth and never fakes server execution health.
   function manageHeartbeat() {
     const shouldBeat =
       state.auth?.authenticated &&
@@ -396,6 +438,7 @@
           .then((r) => {
             if (r.ok && r.data?.bot) {
               state.bot = r.data.bot;
+              if (r.data.executionHealth) state.executionHealth = r.data.executionHealth;
               updateButton();
             }
           })
@@ -407,10 +450,49 @@
     }
   }
 
+  function renderUnifiedCluster(container) {
+    const vs = botVisualStatus();
+    const cloudLabel =
+      state.storage?.connected === false
+        ? 'Mất kết nối'
+        : state.storage?.backend === 'neon-postgres'
+          ? 'Neon đã đồng bộ'
+          : 'Preview cục bộ';
+    const lastTick = state.executionHealth?.lastServerTickAt ?? state.bot?.lastServerHeartbeatAt ?? state.bot?.lastTickAt;
+    const tickSummary = lastTick ? `${fmtShortAge(lastTick)} trước` : 'Chưa có nhịp';
+    const badgeClass = vs.dot === 'ok' ? 'good' : vs.dot === 'bad' ? 'bad' : 'warn';
+
+    container.append(
+      el('div', { class: 'nexo-cs-card' }, [
+        el('h4', {}, [
+          el('span', { text: 'Trạng thái Cloud & BOT' }),
+          el('span', { class: `nexo-cs-badge ${badgeClass}`, text: vs.short }),
+        ]),
+        el('div', { class: 'nexo-cs-cluster' }, [
+          el('div', { class: 'nexo-cs-cell' }, [
+            el('span', { text: 'Cloud đồng bộ' }),
+            el('b', { text: cloudLabel, title: state.storage?.label || cloudLabel }),
+          ]),
+          el('div', { class: 'nexo-cs-cell' }, [
+            el('span', { text: 'BOT server' }),
+            el('b', { text: vs.short }),
+          ]),
+          el('div', { class: 'nexo-cs-cell' }, [
+            el('span', { text: 'Nhịp server' }),
+            el('b', { text: tickSummary, title: fmtTime(lastTick) }),
+          ]),
+        ]),
+        state.executionHealth?.reason
+          ? el('div', { class: 'nexo-cs-msg bad', text: state.executionHealth.reason })
+          : null,
+      ])
+    );
+  }
+
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.0…' })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.2…' })]));
       return;
     }
 
@@ -424,7 +506,11 @@
       const passInput = el('input', {
         class: 'nexo-cs-input',
         type: 'password',
-        placeholder: auth.needsSetup ? 'Tạo mật khẩu quản trị (≥ 8 ký tự)' : auth.hasEnvPasscode ? 'Nhập ADMIN_PASSCODE máy chủ' : 'Nhập mật khẩu',
+        placeholder: auth.needsSetup
+          ? 'Tạo mật khẩu quản trị (≥ 8 ký tự)'
+          : auth.hasEnvPasscode
+            ? 'Nhập ADMIN_PASSCODE máy chủ'
+            : 'Nhập mật khẩu',
         autocomplete: auth.needsSetup ? 'new-password' : 'current-password',
       });
       const submit = async () => {
@@ -443,7 +529,12 @@
         bearerToken = r.data.token || null;
         state.auth = r.data;
         state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
-        setMsg(auth.needsSetup ? 'Đã thiết lập tài khoản & mở phiên 48h.' : 'Đăng nhập thành công (hiệu lực mở lệnh 48h).', 'good');
+        setMsg(
+          auth.needsSetup
+            ? 'Đã thiết lập tài khoản & mở phiên 48h (BOT không tự khởi động).'
+            : 'Đăng nhập thành công — hiệu lực mở lệnh 48h (BOT không tự khởi động).',
+          'good'
+        );
         await pullSync(true);
       };
       passInput.addEventListener('keydown', (e) => {
@@ -453,7 +544,7 @@
       container.append(
         el('div', { class: 'nexo-cs-card' }, [
           el('h4', {}, [
-            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V5.9.0)' : 'Đăng nhập bảo mật (giới hạn 48h)' }),
+            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V5.9.2)' : 'Đăng nhập bảo mật (48h)' }),
             el('span', { class: 'nexo-cs-badge warn', text: 'PAPER_ONLY' }),
           ]),
           !auth.hasEnvPasscode || auth.needsSetup ? emailInput : null,
@@ -466,7 +557,7 @@
           }),
           el('div', {
             style: 'font-size:11px;color:#93adbe;line-height:1.4',
-            text: 'Token phiên không lưu trong localStorage. Giao dịch thật luôn ở trạng thái OFF.',
+            text: 'Token phiên chỉ giữ trong bộ nhớ. Đăng nhập không tự khởi động BOT. Giao dịch thật luôn OFF.',
           }),
         ])
       );
@@ -477,20 +568,15 @@
     const badgeText = auth.authExpired48h ? 'HẾT HẠN 48H' : `CÒN ${fmtRemaining(auth.remainingMs)}`;
     const card = el('div', { class: 'nexo-cs-card' }, [
       el('h4', {}, [
-        el('span', { text: 'Xác thực & bảo mật 48h' }),
+        el('span', { text: 'Xác thực 48 giờ' }),
         el('span', { class: `nexo-cs-badge ${badgeClass}`, text: badgeText }),
       ]),
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Tài khoản' }), el('b', { text: auth.email || '—' })]),
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Thiết bị' }), el('b', { text: auth.deviceLabel || '—' })]),
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Hạn mở lệnh 48h' }), el('b', { text: fmtTime(auth.reauthDeadlineAt) })]),
-      el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Lưu trữ Cloud' }), el('b', { text: state.storage?.label || auth.storageLabel || '—' })]),
       el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Giao dịch thật' }), el('b', { style: 'color:#7ef0d2', text: 'OFF (PAPER_ONLY)' })]),
       el('div', { class: 'nexo-cs-row' }, [
-        el('button', {
-          class: 'nexo-cs-btn',
-          text: 'Làm mới',
-          onclick: () => pullSync(false),
-        }),
+        el('button', { class: 'nexo-cs-btn', text: 'Làm mới', onclick: () => pullSync(false) }),
         el('button', {
           class: 'nexo-cs-btn danger',
           text: 'Đăng xuất',
@@ -506,11 +592,15 @@
     ]);
 
     if (auth.authExpired48h) {
-      const rePass = el('input', { class: 'nexo-cs-input', type: 'password', placeholder: 'Nhập mật khẩu để gia hạn 48h' });
+      const rePass = el('input', {
+        class: 'nexo-cs-input',
+        type: 'password',
+        placeholder: 'Nhập mật khẩu để gia hạn 48h',
+      });
       card.append(
         el('div', {
           class: 'nexo-cs-msg bad',
-          text: 'Đã quá giới hạn 48 giờ: tạm khóa mở lệnh mới và khởi động BOT. Bạn vẫn có thể chỉnh SL/TP, đóng vị thế hoặc dừng BOT.',
+          text: 'Đã quá giới hạn 48 giờ: server đã ngừng mở lệnh mới. Bạn vẫn quản lý SL/TP, đóng vị thế và dừng BOT.',
         }),
         rePass,
         el('button', {
@@ -527,7 +617,7 @@
             }
             bearerToken = r.data.token || bearerToken;
             state.auth = r.data;
-            setMsg('Đã gia hạn xác thực 48 giờ.', 'good');
+            setMsg('Đã gia hạn xác thực 48 giờ (BOT vẫn giữ nguyên trạng thái, không tự chạy lại).', 'good');
             await pullSync(true);
           },
         })
@@ -540,21 +630,27 @@
   function renderBotCard(container) {
     if (!state.auth?.authenticated || !state.bot) return;
     const b = state.bot;
+    const eh = state.executionHealth;
     const mine = b.ownerSessionId && b.ownerSessionId === state.auth.sessionId;
     const leaseRemain = b.leaseUntil ? Math.max(0, b.leaseUntil - Date.now()) : 0;
-    const badgeClass = b.state === 'RUNNING' ? 'good' : b.state === 'PAUSED' ? 'warn' : b.state === 'STALE' ? 'bad' : '';
+    const eff = eh?.effectiveState || b.state;
+    const badgeClass = eff === 'RUNNING' && eh?.isHealthy ? 'good' : eff === 'PAUSED' ? 'warn' : eff === 'STALE' ? 'bad' : '';
     const expired48 = !!state.auth.authExpired48h;
+    const targetHit = !!state.sync?.state?.targetHit;
+    const capitalLocked = !!state.sync?.state?.locked;
 
     container.append(
       el('div', { class: 'nexo-cs-card' }, [
         el('h4', {}, [
           el('span', { text: 'ONE BOT – ONE SESSION' }),
-          el('span', { class: `nexo-cs-badge ${badgeClass}`, text: b.state }),
+          el('span', { class: `nexo-cs-badge ${badgeClass}`, text: eff }),
         ]),
-        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Runtime BOT' }), el('b', { text: b.runtimeMode })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Runtime / Fencing' }), el('b', { text: `${b.runtimeMode} · #${b.fencingToken || 0}` })]),
         el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Thiết bị giữ khóa' }), el('b', { text: b.ownerDevice ? `${b.ownerDevice}${mine ? ' (này)' : ''}` : 'Không có' })]),
-        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Lease còn lại' }), el('b', { text: b.leaseUntil ? fmtRemaining(leaseRemain) : '—' })]),
-        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Nhịp server' }), el('b', { text: `${b.tickCount || 0} · ${fmtTime(b.lastTickAt)}` })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Nhịp server gần nhất' }), el('b', { text: `${b.tickCount || 0} · ${fmtTime(eh?.lastServerTickAt ?? b.lastServerHeartbeatAt ?? b.lastTickAt)}` })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Heartbeat trình duyệt' }), el('b', { text: `${fmtTime(b.lastClientHeartbeatAt)}${b.leaseUntil ? ' (' + fmtRemaining(leaseRemain) + ')' : ''}` })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Mục tiêu lợi nhuận' }), el('b', { style: `color:${targetHit ? '#7ef0d2' : '#b8cbd8'}`, text: targetHit ? 'Đã đạt (vẫn tìm tín hiệu)' : 'Chưa đạt' })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Khóa bảo vệ vốn' }), el('b', { style: `color:${capitalLocked ? '#ffa3b0' : '#7ef0d2'}`, text: capitalLocked ? 'Đã khóa rủi ro' : 'An toàn' })]),
         b.lastError ? el('div', { class: 'nexo-cs-msg bad', text: b.lastError }) : null,
         el('div', { class: 'nexo-cs-row' }, [
           el('button', {
@@ -573,13 +669,19 @@
             class: 'nexo-cs-btn danger',
             disabled: state.loading || b.state === 'STOPPED',
             text: 'Dừng & Mở khóa',
-            onclick: () => sendBotAction('stop', { force: !mine && b.ownerSessionId ? confirm('Thiết bị khác đang giữ khóa. Dừng bắt buộc?') : false }),
+            onclick: () =>
+              sendBotAction('stop', {
+                force: !mine && b.ownerSessionId ? confirm('Thiết bị khác đang giữ khóa. Dừng bắt buộc?') : false,
+              }),
           }),
           el('button', {
             class: 'nexo-cs-btn',
             disabled: state.loading || expired48 || !b.ownerSessionId || mine,
             text: 'Tiếp quản khóa',
-            onclick: () => sendBotAction('takeover', { force: leaseRemain > 0 ? confirm('Phiên cũ chưa hết hạn lease. Bạn muốn tiếp quản ngay?') : false }),
+            onclick: () =>
+              sendBotAction('takeover', {
+                force: leaseRemain > 0 ? confirm('Phiên cũ chưa hết hạn lease. Bạn muốn tiếp quản ngay?') : false,
+              }),
           }),
           el('button', {
             class: 'nexo-cs-btn',
@@ -664,7 +766,10 @@
       list.append(
         el('div', { class: 'nexo-cs-item' }, [
           el('div', {}, [
-            el('div', { style: `font-weight:600;color:${l.level === 'good' ? '#7ef0d2' : l.level === 'bad' ? '#ffa3b0' : '#dceaf3'}`, text: `[${l.kind}] ${l.title}` }),
+            el('div', {
+              style: `font-weight:600;color:${l.level === 'good' ? '#7ef0d2' : l.level === 'bad' ? '#ffa3b0' : '#dceaf3'}`,
+              text: `[${l.kind}] ${l.title}`,
+            }),
             el('div', { style: 'color:#8da6b7', text: `${fmtTime(l.createdAt)}${l.detail ? ' · ' + l.detail : ''}` }),
           ]),
         ])
@@ -692,6 +797,7 @@
     if (state.message) {
       body.append(el('div', { class: `nexo-cs-msg ${state.messageKind}`, text: state.message }));
     }
+    renderUnifiedCluster(body);
     renderAuthSection(body);
     renderBotCard(body);
     renderSyncCard(body);
@@ -705,41 +811,46 @@
     const bell = document.getElementById('noticeBell');
     if (!headerActions) return;
 
-    const btn = el('button', {
-      id: 'cloudSyncBtn',
-      type: 'button',
-      'aria-expanded': 'false',
-      'aria-controls': 'cloudSyncPanel',
-      onclick: () => {
-        state.open = !state.open;
-        render();
-        if (state.open) refreshStatus();
+    const btn = el(
+      'button',
+      {
+        id: 'cloudSyncBtn',
+        type: 'button',
+        'aria-expanded': 'false',
+        'aria-controls': 'cloudSyncPanel',
+        onclick: () => {
+          state.open = !state.open;
+          render();
+          if (state.open) refreshStatus();
+        },
       },
-    }, [
-      el('span', { id: 'cloudSyncDot' }),
-      el('span', { id: 'cloudSyncLabel', text: 'Cloud V5.9' }),
-    ]);
+      [el('span', { id: 'cloudSyncDot' }), el('span', { id: 'cloudSyncLabel', text: 'Cloud · BOT' })]
+    );
 
     if (bell) headerActions.insertBefore(btn, bell);
     else headerActions.append(btn);
 
-    const panel = el('section', { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & Bảo mật V5.9.0' }, [
-      el('div', { class: 'nexo-cs-head' }, [
-        el('strong', { text: 'NEXO V5.9.0 · Cloud & BOT Lock' }),
-        el('button', {
-          type: 'button',
-          class: 'nexo-cs-btn',
-          style: 'min-height:28px;padding:3px 8px',
-          text: 'Đóng',
-          onclick: () => {
-            state.open = false;
-            render();
-            btn.focus();
-          },
-        }),
-      ]),
-      el('div', { class: 'nexo-cs-body' }),
-    ]);
+    const panel = el(
+      'section',
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V5.9.2' },
+      [
+        el('div', { class: 'nexo-cs-head' }, [
+          el('strong', { text: 'NEXO V5.9.2 · Cloud & BOT' }),
+          el('button', {
+            type: 'button',
+            class: 'nexo-cs-btn',
+            style: 'min-height:28px;padding:3px 8px',
+            text: 'Đóng',
+            onclick: () => {
+              state.open = false;
+              render();
+              btn.focus();
+            },
+          }),
+        ]),
+        el('div', { class: 'nexo-cs-body' }),
+      ]
+    );
     document.body.append(panel);
 
     document.addEventListener('keydown', (e) => {
@@ -750,7 +861,6 @@
       }
     });
 
-    // Expose read-only diagnostic handle without exposing any tokens.
     window.NexoCloud = {
       refresh: () => refreshStatus(),
       open: () => {
@@ -762,10 +872,11 @@
 
     refreshStatus();
     pollTimer = setInterval(() => {
+      updateButton();
       if (state.open && state.auth?.authenticated) {
         pullSync(true);
       }
-    }, 20_000);
+    }, 15_000);
     if (typeof pollTimer === 'object' && typeof pollTimer?.unref === 'function') pollTimer.unref();
   }
 

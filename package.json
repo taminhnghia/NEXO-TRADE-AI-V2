@@ -1,14 +1,14 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "5.8.4",
+  "version": "5.9.2",
   "type": "module",
   "scripts": {
     "dev": "node server.js",
     "build": "node --check server.js && node --check api/db-health.js && node --check api/auth.js && node --check api/sync.js && node --check api/bot.js && node --check api/_lib/constants.js && node --check api/_lib/auth.js && node --check api/_lib/storage.js && node --check api/_lib/market.js && node --check api/_lib/botEngine.js && node --check public/cloud-sync.js",
     "start": "node server.js",
     "lint": "node --check server.js && node --check api/db-health.js && node --check api/auth.js && node --check api/sync.js && node --check api/bot.js && node --check api/_lib/constants.js && node --check api/_lib/auth.js && node --check api/_lib/storage.js && node --check api/_lib/market.js && node --check api/_lib/botEngine.js && node --check public/cloud-sync.js",
-    "test": "node scripts/test-candle-inspector.mjs && node scripts/test-chart-layout.mjs && node scripts/test-fibonacci.mjs && node scripts/test-manual-protection.mjs && node scripts/test-market-analysis.mjs && node scripts/test-protection.mjs && node scripts/test-margin-mode.mjs && node scripts/test-portfolio.mjs && node scripts/test-dual-runtime.mjs && node scripts/test-edge-research.mjs && node scripts/test-notification-navigation.mjs && node scripts/test-v590-unified.mjs"
+    "test": "node scripts/test-candle-inspector.mjs && node scripts/test-chart-layout.mjs && node scripts/test-fibonacci.mjs && node scripts/test-manual-protection.mjs && node scripts/test-market-analysis.mjs && node scripts/test-protection.mjs && node scripts/test-margin-mode.mjs && node scripts/test-portfolio.mjs && node scripts/test-dual-runtime.mjs && node scripts/test-edge-research.mjs && node scripts/test-notification-navigation.mjs && node scripts/test-v590-unified.mjs && node scripts/test-v592-hardening.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

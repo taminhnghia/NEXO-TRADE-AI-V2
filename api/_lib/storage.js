@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import {
+  BOT_EXEC_LEASE_TTL_MS,
   BOT_LEASE_TTL_MS,
   BOT_LOCK_ID,
   DEFAULT_OWNER_ID,
@@ -39,15 +40,31 @@ function mapBotRow(r) {
     state: r.state,
     ownerSessionId: r.owner_session_id,
     ownerDevice: r.owner_device,
-    leaseUntil: r.lease_until !== null ? Number(r.lease_until) : null,
-    lastHeartbeatAt: r.last_heartbeat_at !== null ? Number(r.last_heartbeat_at) : null,
-    startedAt: r.started_at !== null ? Number(r.started_at) : null,
-    pausedAt: r.paused_at !== null ? Number(r.paused_at) : null,
-    stoppedAt: r.stopped_at !== null ? Number(r.stopped_at) : null,
-    lastActionId: r.last_action_id,
-    lastTickAt: r.last_tick_at !== null ? Number(r.last_tick_at) : null,
+    leaseUntil: r.lease_until !== null && r.lease_until !== undefined ? Number(r.lease_until) : null,
+    lastHeartbeatAt: r.last_heartbeat_at !== null && r.last_heartbeat_at !== undefined ? Number(r.last_heartbeat_at) : null,
+    lastClientHeartbeatAt:
+      r.last_client_heartbeat_at !== null && r.last_client_heartbeat_at !== undefined
+        ? Number(r.last_client_heartbeat_at)
+        : r.last_heartbeat_at !== null && r.last_heartbeat_at !== undefined
+          ? Number(r.last_heartbeat_at)
+          : null,
+    lastServerHeartbeatAt:
+      r.last_server_heartbeat_at !== null && r.last_server_heartbeat_at !== undefined
+        ? Number(r.last_server_heartbeat_at)
+        : r.last_tick_at !== null && r.last_tick_at !== undefined
+          ? Number(r.last_tick_at)
+          : null,
+    execId: r.exec_id ?? null,
+    execLeaseUntil: r.exec_lease_until !== null && r.exec_lease_until !== undefined ? Number(r.exec_lease_until) : null,
+    fencingToken: Number(r.fencing_token || 0),
+    processedExecIds: Array.isArray(r.processed_exec_ids) ? r.processed_exec_ids : [],
+    startedAt: r.started_at !== null && r.started_at !== undefined ? Number(r.started_at) : null,
+    pausedAt: r.paused_at !== null && r.paused_at !== undefined ? Number(r.paused_at) : null,
+    stoppedAt: r.stopped_at !== null && r.stopped_at !== undefined ? Number(r.stopped_at) : null,
+    lastActionId: r.last_action_id ?? null,
+    lastTickAt: r.last_tick_at !== null && r.last_tick_at !== undefined ? Number(r.last_tick_at) : null,
     tickCount: Number(r.tick_count || 0),
-    lastError: r.last_error,
+    lastError: r.last_error ?? null,
     runtimeMode: r.runtime_mode,
     revision: Number(r.revision || 1),
     updatedAt: Number(r.updated_at || Date.now()),
@@ -65,20 +82,38 @@ function mapSessionRow(r) {
     createdAt: Number(r.created_at),
     lastVerifiedLoginAt: Number(r.last_verified_login_at),
     lastSeenAt: Number(r.last_seen_at),
-    revokedAt: r.revoked_at !== null ? Number(r.revoked_at) : null,
+    revokedAt: r.revoked_at !== null && r.revoked_at !== undefined ? Number(r.revoked_at) : null,
   };
+}
+
+function appendUniqueExecId(list, execId, max = 100) {
+  const arr = Array.isArray(list) ? list.filter(Boolean) : [];
+  if (!execId || arr.includes(execId)) return arr.slice(-max);
+  arr.push(execId);
+  return arr.slice(-max);
 }
 
 export function createStorage(options = {}) {
   const inMemory = !!options.inMemory;
-  const runtimeMode = options.runtimeMode || (process.env.VERCEL ? 'VERCEL_CRON_COMPAT' : 'SERVER_IN_PROCESS');
+  const runtimeMode =
+    options.runtimeMode || (process.env.VERCEL ? 'VERCEL_CRON_COMPAT' : 'SERVER_IN_PROCESS');
+  const isProduction =
+    options.strictDatabase !== undefined
+      ? !!options.strictDatabase
+      : process.env.NODE_ENV === 'production' ||
+        process.env.VERCEL === '1' ||
+        process.env.VERCEL_ENV === 'production';
   const dataFile = options.dataFile || DEFAULT_DATA_FILE;
   const dataDir = path.dirname(dataFile);
-  const databaseUrl = options.databaseUrl !== undefined ? String(options.databaseUrl || '').trim() : String(process.env.DATABASE_URL || '').trim();
+  const databaseUrl =
+    options.databaseUrl !== undefined
+      ? String(options.databaseUrl || '').trim()
+      : String(process.env.DATABASE_URL || '').trim();
 
   let sql = null;
-  let backend = 'local-preview';
+  let backend = isProduction || databaseUrl ? 'neon-postgres' : 'local-preview';
   let connected = false;
+  let dbFailureError = null;
   let warning = null;
   let initialized = false;
   let memory = defaultLocalStore(Date.now(), runtimeMode);
@@ -91,6 +126,15 @@ export function createStorage(options = {}) {
       () => undefined
     );
     return run;
+  }
+
+  function assertDatabaseAvailable() {
+    if (dbFailureError) {
+      const err = new Error(dbFailureError);
+      err.code = 'DATABASE_UNAVAILABLE';
+      err.status = 503;
+      throw err;
+    }
   }
 
   function persistLocal() {
@@ -124,21 +168,43 @@ export function createStorage(options = {}) {
                 importedEventKeys: Array.isArray(parsed.workspace.importedEventKeys)
                   ? parsed.workspace.importedEventKeys.slice(-5000)
                   : [],
-                revision: Number.isFinite(Number(parsed.workspace.revision)) ? Math.max(1, Number(parsed.workspace.revision)) : 1,
-                updatedAt: Number.isFinite(Number(parsed.workspace.updatedAt)) ? Number(parsed.workspace.updatedAt) : Date.now(),
+                revision: Number.isFinite(Number(parsed.workspace.revision))
+                  ? Math.max(1, Number(parsed.workspace.revision))
+                  : 1,
+                updatedAt: Number.isFinite(Number(parsed.workspace.updatedAt))
+                  ? Number(parsed.workspace.updatedAt)
+                  : Date.now(),
               }
             : base.workspace,
           botLock: parsed.botLock
-            ? { ...base.botLock, ...parsed.botLock, runtimeMode }
+            ? {
+                ...base.botLock,
+                ...parsed.botLock,
+                fencingToken: Number(parsed.botLock.fencingToken || 0),
+                processedExecIds: Array.isArray(parsed.botLock.processedExecIds)
+                  ? parsed.botLock.processedExecIds.slice(-100)
+                  : [],
+                runtimeMode,
+              }
             : base.botLock,
           logs: Array.isArray(parsed.logs) ? parsed.logs.slice(0, 200) : [],
         };
-        // Safety: on reboot, mark stale if lease has expired so client never trusts a ghost RUNNING state.
-        if (memory.botLock.state === 'RUNNING' && (!memory.botLock.leaseUntil || memory.botLock.leaseUntil < Date.now())) {
+        // Safety: on reboot, clear any orphaned execution lease and flag stale if expired.
+        let dirty = false;
+        if (memory.botLock.execId) {
+          memory.botLock.execId = null;
+          memory.botLock.execLeaseUntil = null;
+          dirty = true;
+        }
+        if (
+          memory.botLock.state === 'RUNNING' &&
+          (!memory.botLock.leaseUntil || memory.botLock.leaseUntil < Date.now())
+        ) {
           memory.botLock.state = 'STALE';
           memory.botLock.lastError = 'Server vừa khởi động lại — phiên BOT trước đó đã hết hạn lease.';
-          persistLocal();
+          dirty = true;
         }
+        if (dirty) persistLocal();
       } else {
         memory = defaultLocalStore(Date.now(), runtimeMode);
         persistLocal();
@@ -152,29 +218,57 @@ export function createStorage(options = {}) {
   }
 
   async function init() {
-    if (initialized) return;
-    if (databaseUrl && !inMemory) {
+    if (initialized && !dbFailureError) return;
+    if (inMemory) {
+      if (!initialized) {
+        backend = 'in-memory-test';
+        loadLocal();
+        initialized = true;
+      }
+      return;
+    }
+
+    if (databaseUrl) {
       try {
         const client = neon(databaseUrl);
         await client`SELECT 1 AS ok`;
         sql = client;
         backend = 'neon-postgres';
         connected = true;
+        dbFailureError = null;
         warning = null;
         await ensureInitialRowsNeon();
         initialized = true;
         return;
       } catch (err) {
+        // P0.3: Fail closed when Neon is configured (never silently fall back to local JSON).
         sql = null;
-        backend = 'local-preview';
-        warning = `Không kết nối được Neon PostgreSQL (${err instanceof Error ? err.message : 'lỗi mạng'}). Đang tạm dùng kho cục bộ (.data/nexo-store.json).`;
+        backend = 'neon-postgres';
+        connected = false;
+        dbFailureError = `Không kết nối được Neon PostgreSQL (${err instanceof Error ? err.message : 'lỗi mạng'}). Từ chối fallback dữ liệu cục bộ để bảo toàn tính nhất quán.`;
+        warning = dbFailureError;
+        initialized = true;
+        return;
       }
-    } else {
-      backend = 'local-preview';
-      warning = inMemory
-        ? null
-        : 'Chưa cấu hình DATABASE_URL. Đang dùng kho cục bộ gitignored (.data/nexo-store.json) cho preview AIS.';
     }
+
+    if (isProduction) {
+      // P0.3: Production must NEVER silently fall back to ephemeral local JSON.
+      sql = null;
+      backend = 'neon-postgres';
+      connected = false;
+      dbFailureError =
+        'Production yêu cầu cấu hình DATABASE_URL (Neon PostgreSQL). Đã chặn fallback dữ liệu cục bộ.';
+      warning = dbFailureError;
+      initialized = true;
+      return;
+    }
+
+    // Non-production preview without DATABASE_URL uses gitignored local JSON store.
+    backend = 'local-preview';
+    dbFailureError = null;
+    warning =
+      'Chưa cấu hình DATABASE_URL. Đang dùng kho cục bộ gitignored (.data/nexo-store.json) cho preview AIS.';
     loadLocal();
     initialized = true;
   }
@@ -188,9 +282,9 @@ export function createStorage(options = {}) {
           VALUES (${DEFAULT_OWNER_ID}, ${JSON.stringify(state)}::jsonb, '[]'::jsonb, 1, ${now})
           ON CONFLICT (owner_id) DO NOTHING`,
       sql`INSERT INTO nexo.bot_lock (
-            lock_id, owner_id, state, runtime_mode, stopped_at, tick_count, revision, updated_at
+            lock_id, owner_id, state, runtime_mode, stopped_at, tick_count, fencing_token, processed_exec_ids, revision, updated_at
           ) VALUES (
-            ${BOT_LOCK_ID}, ${DEFAULT_OWNER_ID}, 'STOPPED', ${runtimeMode}, ${now}, 0, 1, ${now}
+            ${BOT_LOCK_ID}, ${DEFAULT_OWNER_ID}, 'STOPPED', ${runtimeMode}, ${now}, 0, 0, '[]'::jsonb, 1, ${now}
           ) ON CONFLICT (lock_id) DO NOTHING`,
     ]);
   }
@@ -199,13 +293,16 @@ export function createStorage(options = {}) {
     return {
       backend,
       connected,
+      strictProduction: isProduction,
       runtimeMode,
       label:
         backend === 'neon-postgres' && connected
           ? 'Neon PostgreSQL (Đồng bộ Cloud)'
-          : inMemory
-            ? 'In-Memory Test Store'
-            : 'Kho cục bộ preview (thêm DATABASE_URL để bật Neon)',
+          : backend === 'neon-postgres' && !connected
+            ? 'Neon PostgreSQL (Mất kết nối — fail closed)'
+            : inMemory
+              ? 'In-Memory Test Store'
+              : 'Kho cục bộ preview (chưa đặt DATABASE_URL)',
       warning,
     };
   }
@@ -213,6 +310,7 @@ export function createStorage(options = {}) {
   // ---------- Auth Config ----------
   async function getAuthConfig() {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const rows = await sql`
         SELECT config_id, owner_id, email, password_hash, salt, claimed_at
@@ -233,6 +331,7 @@ export function createStorage(options = {}) {
 
   async function claimAuthConfig({ email, passwordHash, salt, claimedAt = Date.now() }) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const inserted = await sql`
         INSERT INTO nexo.auth_config (config_id, owner_id, email, password_hash, salt, claimed_at)
@@ -270,6 +369,7 @@ export function createStorage(options = {}) {
   // ---------- Sessions ----------
   async function createSession({ tokenHash, sessionId, email, deviceLabel, now = Date.now() }) {
     await init();
+    assertDatabaseAvailable();
     const row = {
       tokenHash,
       sessionId,
@@ -301,6 +401,7 @@ export function createStorage(options = {}) {
 
   async function getSessionByTokenHash(tokenHash) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const rows = await sql`
         SELECT token_hash, session_id, owner_id, email, device_label, created_at, last_verified_login_at, last_seen_at, revoked_at
@@ -314,6 +415,7 @@ export function createStorage(options = {}) {
 
   async function getSessionById(sessionId) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const rows = await sql`
         SELECT token_hash, session_id, owner_id, email, device_label, created_at, last_verified_login_at, last_seen_at, revoked_at
@@ -327,6 +429,7 @@ export function createStorage(options = {}) {
 
   async function listSessions(activeOnly = true) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const rows = activeOnly
         ? await sql`
@@ -371,6 +474,7 @@ export function createStorage(options = {}) {
 
   async function touchSession(tokenHash, now = Date.now()) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       await sql`UPDATE nexo.auth_sessions SET last_seen_at = ${now} WHERE token_hash = ${tokenHash} AND revoked_at IS NULL`;
       return;
@@ -386,6 +490,7 @@ export function createStorage(options = {}) {
 
   async function revokeSessionById(sessionId, now = Date.now()) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const rows = await sql`
         UPDATE nexo.auth_sessions
@@ -406,6 +511,7 @@ export function createStorage(options = {}) {
 
   async function revokeSessionByTokenHash(tokenHash, now = Date.now()) {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       await sql`UPDATE nexo.auth_sessions SET revoked_at = ${now} WHERE token_hash = ${tokenHash} AND revoked_at IS NULL`;
       return;
@@ -422,6 +528,7 @@ export function createStorage(options = {}) {
   // ---------- Workspace (Unified Desktop <-> Mobile Sync) ----------
   async function getWorkspace() {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const [, rows] = await sql.transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
@@ -458,52 +565,62 @@ export function createStorage(options = {}) {
 
   async function saveWorkspace(nextState, { expectedRevision = null, importedEventKeys = null, now = Date.now() } = {}) {
     await init();
+    assertDatabaseAvailable();
     const current = await getWorkspace();
     const sanitized = sanitizeWorkspaceState(nextState, current.state);
     sanitized.updatedAt = now;
     const keys = Array.isArray(importedEventKeys) ? importedEventKeys.slice(-5000) : current.importedEventKeys;
 
     if (sql) {
-      const queries = [
-        sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
-        expectedRevision !== null
-          ? sql`UPDATE nexo.paper_workspace
-                SET state_json = ${JSON.stringify(sanitized)}::jsonb,
-                    imported_event_keys = ${JSON.stringify(keys)}::jsonb,
-                    revision = revision + 1,
-                    updated_at = ${now}
-                WHERE owner_id = ${DEFAULT_OWNER_ID} AND revision = ${Number(expectedRevision)}
-                RETURNING owner_id, state_json, imported_event_keys, revision, updated_at`
-          : sql`UPDATE nexo.paper_workspace
-                SET state_json = ${JSON.stringify(sanitized)}::jsonb,
-                    imported_event_keys = ${JSON.stringify(keys)}::jsonb,
-                    revision = revision + 1,
-                    updated_at = ${now}
-                WHERE owner_id = ${DEFAULT_OWNER_ID}
-                RETURNING owner_id, state_json, imported_event_keys, revision, updated_at`,
-      ];
-      const [, updated] = await sql.transaction(queries);
-      if (!updated.length) {
-        const latest = await getWorkspace();
+      try {
+        const queries = [
+          sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+          expectedRevision !== null
+            ? sql`UPDATE nexo.paper_workspace
+                  SET state_json = ${JSON.stringify(sanitized)}::jsonb,
+                      imported_event_keys = ${JSON.stringify(keys)}::jsonb,
+                      revision = revision + 1,
+                      updated_at = ${now}
+                  WHERE owner_id = ${DEFAULT_OWNER_ID} AND revision = ${Number(expectedRevision)}
+                  RETURNING owner_id, state_json, imported_event_keys, revision, updated_at`
+            : sql`UPDATE nexo.paper_workspace
+                  SET state_json = ${JSON.stringify(sanitized)}::jsonb,
+                      imported_event_keys = ${JSON.stringify(keys)}::jsonb,
+                      revision = revision + 1,
+                      updated_at = ${now}
+                  WHERE owner_id = ${DEFAULT_OWNER_ID}
+                  RETURNING owner_id, state_json, imported_event_keys, revision, updated_at`,
+        ];
+        const [, updated] = await sql.transaction(queries);
+        if (!updated.length) {
+          const latest = await getWorkspace();
+          return {
+            ok: false,
+            status: 409,
+            error: 'REVISION_CONFLICT',
+            message: 'Dữ liệu Cloud đã được thiết bị khác cập nhật. Hãy đồng bộ lại trước khi ghi đè.',
+            workspace: latest,
+          };
+        }
+        const r = updated[0];
+        return {
+          ok: true,
+          workspace: {
+            ownerId: r.owner_id,
+            state: sanitizeWorkspaceState(r.state_json),
+            importedEventKeys: Array.isArray(r.imported_event_keys) ? r.imported_event_keys : [],
+            revision: Number(r.revision),
+            updatedAt: Number(r.updated_at),
+          },
+        };
+      } catch (err) {
         return {
           ok: false,
-          status: 409,
-          error: 'REVISION_CONFLICT',
-          message: 'Dữ liệu Cloud đã được thiết bị khác cập nhật. Hãy đồng bộ lại trước khi ghi đè.',
-          workspace: latest,
+          status: 503,
+          error: 'DATABASE_UNAVAILABLE',
+          message: `Không lưu được lên Neon PostgreSQL: ${err instanceof Error ? err.message : 'lỗi kết nối'}.`,
         };
       }
-      const r = updated[0];
-      return {
-        ok: true,
-        workspace: {
-          ownerId: r.owner_id,
-          state: sanitizeWorkspaceState(r.state_json),
-          importedEventKeys: Array.isArray(r.imported_event_keys) ? r.imported_event_keys : [],
-          revision: Number(r.revision),
-          updatedAt: Number(r.updated_at),
-        },
-      };
     }
 
     return withMutex(async () => {
@@ -546,6 +663,7 @@ export function createStorage(options = {}) {
   // Non-destructive, idempotent legacy nexo-futures-v4 import (never overwrites existing Cloud events).
   async function importLegacyWorkspace(legacyPayload, { now = Date.now() } = {}) {
     await init();
+    assertDatabaseAvailable();
     const current = await getWorkspace();
     const existingKeys = new Set(current.importedEventKeys);
     for (const ev of current.state.logs) {
@@ -593,7 +711,13 @@ export function createStorage(options = {}) {
       now,
     });
     if (!res.ok) return res;
-    await appendLog('SYNC', 'Nhập dữ liệu cục bộ V5.8.4 (idempotent)', `Thêm mới ${addedLogs.length} sự kiện nhật ký · Tổng ${mergedLogs.length}`, 'good', now);
+    await appendLog(
+      'SYNC',
+      'Nhập dữ liệu cục bộ V5.8.4 (idempotent)',
+      `Thêm mới ${addedLogs.length} sự kiện nhật ký · Tổng ${mergedLogs.length}`,
+      'good',
+      now
+    );
     return {
       ok: true,
       addedEvents: addedLogs.length,
@@ -605,6 +729,7 @@ export function createStorage(options = {}) {
   // ---------- Atomic ONE BOT - ONE SESSION Lock ----------
   async function getBotLock() {
     await init();
+    assertDatabaseAvailable();
     if (sql) {
       const [, rows] = await sql.transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
@@ -616,7 +741,7 @@ export function createStorage(options = {}) {
       }
       return mapBotRow(rows[0]);
     }
-    return { ...memory.botLock };
+    return { ...memory.botLock, processedExecIds: [...(memory.botLock.processedExecIds || [])] };
   }
 
   async function applyBotAction({
@@ -629,6 +754,7 @@ export function createStorage(options = {}) {
     leaseTtlMs = BOT_LEASE_TTL_MS,
   }) {
     await init();
+    assertDatabaseAvailable();
     const cleanActionId = actionId ? String(actionId).slice(0, 100) : null;
 
     const evaluateTransition = (current) => {
@@ -642,16 +768,22 @@ export function createStorage(options = {}) {
         !leaseExpired &&
         (current.state === 'RUNNING' || current.state === 'PAUSED');
 
+      // P0.4: HEARTBEAT is strictly client presence — NEVER takes over another session (even if expired),
+      // NEVER updates server tick heartbeat, and NEVER extends 48h authentication.
       if (action === 'HEARTBEAT') {
         if (current.state !== 'RUNNING' && current.state !== 'PAUSED') {
-          return { ok: true, idempotent: false, next: { ...current, updatedAt: now } };
+          return {
+            ok: true,
+            idempotent: false,
+            next: { ...current, lastClientHeartbeatAt: now, lastHeartbeatAt: now, updatedAt: now },
+          };
         }
-        if (current.ownerSessionId !== sessionId && !leaseExpired) {
+        if (!current.ownerSessionId || current.ownerSessionId !== sessionId) {
           return {
             ok: false,
             status: 409,
             error: 'BOT_LOCKED_BY_OTHER_SESSION',
-            message: `BOT đang được khóa bởi thiết bị khác (${current.ownerDevice || 'Phiên khác'}).`,
+            message: `Heartbeat không được phép tiếp quản phiên BOT khác (${current.ownerDevice || 'Chưa sở hữu'}).`,
             bot: current,
           };
         }
@@ -660,15 +792,18 @@ export function createStorage(options = {}) {
           idempotent: false,
           next: {
             ...current,
-            ownerSessionId: sessionId,
             ownerDevice: deviceLabel || current.ownerDevice,
             lastHeartbeatAt: now,
+            lastClientHeartbeatAt: now,
             leaseUntil: now + leaseTtlMs,
             revision: current.revision + 1,
             updatedAt: now,
           },
         };
       }
+
+      // All state-mutating actions increment fencingToken and invalidate any in-flight tick execId!
+      const nextFencing = Number(current.fencingToken || 0) + 1;
 
       if (action === 'START' || action === 'RESUME') {
         if (ownedByOther) {
@@ -691,6 +826,10 @@ export function createStorage(options = {}) {
             ownerDevice: deviceLabel || 'Thiết bị',
             leaseUntil: now + leaseTtlMs,
             lastHeartbeatAt: now,
+            lastClientHeartbeatAt: now,
+            execId: null,
+            execLeaseUntil: null,
+            fencingToken: nextFencing,
             startedAt: action === 'START' || !current.startedAt ? now : current.startedAt,
             pausedAt: null,
             lastActionId: cleanActionId,
@@ -723,6 +862,10 @@ export function createStorage(options = {}) {
             ownerDevice: deviceLabel || 'Thiết bị',
             leaseUntil: now + leaseTtlMs,
             lastHeartbeatAt: now,
+            lastClientHeartbeatAt: now,
+            execId: null,
+            execLeaseUntil: null,
+            fencingToken: nextFencing,
             lastActionId: cleanActionId,
             lastError: null,
             runtimeMode,
@@ -753,6 +896,10 @@ export function createStorage(options = {}) {
             pausedAt: now,
             leaseUntil: now + leaseTtlMs,
             lastHeartbeatAt: now,
+            lastClientHeartbeatAt: now,
+            execId: null,
+            execLeaseUntil: null,
+            fencingToken: nextFencing,
             lastActionId: cleanActionId,
             revision: current.revision + 1,
             updatedAt: now,
@@ -779,6 +926,9 @@ export function createStorage(options = {}) {
             ownerSessionId: null,
             ownerDevice: null,
             leaseUntil: null,
+            execId: null,
+            execLeaseUntil: null,
+            fencingToken: nextFencing,
             stoppedAt: now,
             lastActionId: cleanActionId,
             lastError: null,
@@ -792,7 +942,6 @@ export function createStorage(options = {}) {
     };
 
     if (sql) {
-      // Retry loop for atomic CAS (Compare-And-Swap on revision) over Neon HTTP transactions.
       for (let attempt = 0; attempt < 4; attempt++) {
         const current = await getBotLock();
         const decision = evaluateTransition(current);
@@ -807,6 +956,10 @@ export function createStorage(options = {}) {
                   owner_device = ${n.ownerDevice},
                   lease_until = ${n.leaseUntil},
                   last_heartbeat_at = ${n.lastHeartbeatAt},
+                  last_client_heartbeat_at = ${n.lastClientHeartbeatAt},
+                  exec_id = ${n.execId},
+                  exec_lease_until = ${n.execLeaseUntil},
+                  fencing_token = ${n.fencingToken},
                   started_at = ${n.startedAt},
                   paused_at = ${n.pausedAt},
                   stopped_at = ${n.stoppedAt},
@@ -842,45 +995,350 @@ export function createStorage(options = {}) {
     });
   }
 
-  async function recordBotTick({ now = Date.now(), lastError = null, nextState = null, renewLease = true } = {}) {
+  // ---------- P0.2: Distributed Execution Lock with Lease & Fencing Token ----------
+  async function acquireExecutionLock({ now = Date.now(), leaseTtlMs = BOT_EXEC_LEASE_TTL_MS, requestedExecId = null } = {}) {
     await init();
-    const leaseUntil = renewLease ? now + BOT_LEASE_TTL_MS : null;
+    assertDatabaseAvailable();
+    const execId = requestedExecId ? String(requestedExecId).slice(0, 100) : `exec-${now}-${crypto.randomUUID().slice(0, 8)}`;
+
     if (sql) {
       const [, rows] = await sql.transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`UPDATE nexo.bot_lock
-            SET last_tick_at = ${now},
-                tick_count = tick_count + 1,
-                last_error = ${lastError},
-                state = COALESCE(${nextState}, state),
-                lease_until = CASE WHEN ${renewLease} AND state = 'RUNNING' THEN ${leaseUntil} ELSE lease_until END,
+            SET exec_id = ${execId},
+                exec_lease_until = ${now + leaseTtlMs},
+                fencing_token = COALESCE(fencing_token, 0) + 1,
                 revision = revision + 1,
                 updated_at = ${now}
             WHERE lock_id = ${BOT_LOCK_ID}
+              AND (exec_id IS NULL OR exec_lease_until IS NULL OR exec_lease_until <= ${now})
+              AND NOT (processed_exec_ids @> ${JSON.stringify([execId])}::jsonb)
             RETURNING *`,
       ]);
-      return rows.length ? mapBotRow(rows[0]) : null;
+      if (!rows.length) {
+        const current = await getBotLock();
+        if (Array.isArray(current.processedExecIds) && current.processedExecIds.includes(execId)) {
+          return { ok: false, status: 409, error: 'DUPLICATE_EXECUTION_ID', message: 'Nhịp thực thi này đã được xử lý trước đó.', bot: current };
+        }
+        return {
+          ok: false,
+          status: 409,
+          error: 'EXECUTION_LOCK_BUSY',
+          message: 'Đang có tiến trình server tick khác nắm khóa thực thi.',
+          bot: current,
+        };
+      }
+      const mapped = mapBotRow(rows[0]);
+      return { ok: true, execId, fencingToken: mapped.fencingToken, bot: mapped };
+    }
+
+    return withMutex(async () => {
+      const cur = memory.botLock;
+      if (Array.isArray(cur.processedExecIds) && cur.processedExecIds.includes(execId)) {
+        return { ok: false, status: 409, error: 'DUPLICATE_EXECUTION_ID', message: 'Nhịp thực thi này đã được xử lý trước đó.', bot: { ...cur } };
+      }
+      if (cur.execId && cur.execLeaseUntil && cur.execLeaseUntil > now) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'EXECUTION_LOCK_BUSY',
+          message: 'Đang có tiến trình server tick khác nắm khóa thực thi.',
+          bot: { ...cur },
+        };
+      }
+      cur.execId = execId;
+      cur.execLeaseUntil = now + leaseTtlMs;
+      cur.fencingToken = Number(cur.fencingToken || 0) + 1;
+      cur.revision = Number(cur.revision || 1) + 1;
+      cur.updatedAt = now;
+      persistLocal();
+      return { ok: true, execId, fencingToken: cur.fencingToken, bot: { ...cur } };
+    });
+  }
+
+  async function releaseExecutionLock({ execId, fencingToken, now = Date.now() }) {
+    await init();
+    if (!execId || dbFailureError) return false;
+    if (sql) {
+      try {
+        const [, rows] = await sql.transaction([
+          sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+          sql`UPDATE nexo.bot_lock
+              SET exec_id = NULL,
+                  exec_lease_until = NULL,
+                  updated_at = ${now}
+              WHERE lock_id = ${BOT_LOCK_ID}
+                AND exec_id = ${execId}
+                AND fencing_token = ${Number(fencingToken)}
+              RETURNING lock_id`,
+        ]);
+        return rows.length > 0;
+      } catch {
+        return false;
+      }
     }
     return withMutex(async () => {
-      memory.botLock.lastTickAt = now;
-      memory.botLock.tickCount += 1;
-      memory.botLock.lastError = lastError;
-      if (nextState) memory.botLock.state = nextState;
-      if (renewLease && memory.botLock.state === 'RUNNING') {
-        memory.botLock.leaseUntil = leaseUntil;
+      if (memory.botLock.execId === execId && Number(memory.botLock.fencingToken) === Number(fencingToken)) {
+        memory.botLock.execId = null;
+        memory.botLock.execLeaseUntil = null;
+        memory.botLock.updatedAt = now;
+        persistLocal();
+        return true;
       }
-      memory.botLock.revision += 1;
-      memory.botLock.updatedAt = now;
+      return false;
+    });
+  }
+
+  // P0.2 + P0.3: Single atomic fenced commit of workspace state + bot lock + audit log.
+  async function commitBotTickAtomic({
+    execId,
+    fencingToken,
+    expectedWorkspaceRevision,
+    nextState = null,
+    stateMutated = false,
+    lastError = null,
+    nextBotState = null,
+    renewLease = true,
+    recordTick = true,
+    logEntry = null,
+    now = Date.now(),
+  }) {
+    await init();
+    assertDatabaseAvailable();
+    const leaseUntil = renewLease ? now + BOT_LEASE_TTL_MS : null;
+
+    if (sql) {
+      try {
+        // Verify fencing & revision atomically inside ONE Neon transaction.
+        const currentLock = await getBotLock();
+        if (currentLock.execId !== execId || Number(currentLock.fencingToken) !== Number(fencingToken)) {
+          return {
+            ok: false,
+            status: 409,
+            error: 'STALE_FENCING_TOKEN',
+            message: 'Nhịp tick cũ đã mất quyền thực thi (STOP/PAUSE/TAKEOVER xảy ra trong lúc chạy).',
+            bot: currentLock,
+          };
+        }
+        const nextExecList = appendUniqueExecId(currentLock.processedExecIds, execId, 100);
+        const queries = [sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`];
+        let wsQueryIdx = -1;
+
+        if (stateMutated && nextState) {
+          const sanitized = sanitizeWorkspaceState(nextState);
+          sanitized.updatedAt = now;
+          wsQueryIdx = queries.length;
+          queries.push(
+            sql`UPDATE nexo.paper_workspace
+                SET state_json = ${JSON.stringify(sanitized)}::jsonb,
+                    revision = revision + 1,
+                    updated_at = ${now}
+                WHERE owner_id = ${DEFAULT_OWNER_ID}
+                  AND revision = ${Number(expectedWorkspaceRevision)}
+                  AND EXISTS (
+                    SELECT 1 FROM nexo.bot_lock
+                    WHERE lock_id = ${BOT_LOCK_ID}
+                      AND exec_id = ${execId}
+                      AND fencing_token = ${Number(fencingToken)}
+                  )
+                RETURNING owner_id, state_json, imported_event_keys, revision, updated_at`
+          );
+        }
+
+        const lockQueryIdx = queries.length;
+        queries.push(
+          sql`UPDATE nexo.bot_lock
+              SET exec_id = NULL,
+                  exec_lease_until = NULL,
+                  last_tick_at = CASE WHEN ${recordTick} THEN ${now} ELSE last_tick_at END,
+                  last_server_heartbeat_at = CASE WHEN ${recordTick} THEN ${now} ELSE last_server_heartbeat_at END,
+                  tick_count = CASE WHEN ${recordTick} THEN tick_count + 1 ELSE tick_count END,
+                  last_error = ${lastError},
+                  state = COALESCE(${nextBotState}, state),
+                  lease_until = CASE
+                    WHEN ${renewLease} AND COALESCE(${nextBotState}, state) = 'RUNNING' THEN ${leaseUntil}
+                    ELSE lease_until
+                  END,
+                  processed_exec_ids = ${JSON.stringify(nextExecList)}::jsonb,
+                  revision = revision + 1,
+                  updated_at = ${now}
+              WHERE lock_id = ${BOT_LOCK_ID}
+                AND exec_id = ${execId}
+                AND fencing_token = ${Number(fencingToken)}
+                AND (
+                  ${!stateMutated}
+                  OR EXISTS (
+                    SELECT 1 FROM nexo.paper_workspace
+                    WHERE owner_id = ${DEFAULT_OWNER_ID}
+                      AND revision = ${Number(expectedWorkspaceRevision) + 1}
+                  )
+                )
+              RETURNING *`
+        );
+
+        if (logEntry) {
+          const eventId = logEntry.id || `ticklog-${execId}`;
+          queries.push(
+            sql`INSERT INTO nexo.bot_runtime_log (event_id, owner_id, kind, title, detail, level, created_at)
+                SELECT ${eventId}, ${DEFAULT_OWNER_ID}, ${String(logEntry.kind).slice(0, 24)},
+                       ${String(logEntry.title).slice(0, 140)}, ${String(logEntry.detail || '').slice(0, 400)},
+                       ${['info', 'good', 'bad'].includes(logEntry.level) ? logEntry.level : 'info'}, ${now}
+                WHERE EXISTS (
+                  SELECT 1 FROM nexo.bot_lock
+                  WHERE lock_id = ${BOT_LOCK_ID}
+                    AND fencing_token = ${Number(fencingToken)}
+                    AND processed_exec_ids @> ${JSON.stringify([execId])}::jsonb
+                )
+                ON CONFLICT (event_id) DO NOTHING`
+          );
+        }
+
+        const results = await sql.transaction(queries);
+        const wsUpdated = wsQueryIdx >= 0 ? results[wsQueryIdx] : null;
+        const lockUpdated = results[lockQueryIdx];
+
+        if (stateMutated && (!wsUpdated || !wsUpdated.length)) {
+          const latestLock = await getBotLock();
+          if (latestLock.execId !== execId || Number(latestLock.fencingToken) !== Number(fencingToken)) {
+            return {
+              ok: false,
+              status: 409,
+              error: 'STALE_FENCING_TOKEN',
+              message: 'Nhịp tick cũ bị hủy do trạng thái BOT đã thay đổi.',
+              bot: latestLock,
+            };
+          }
+          return {
+            ok: false,
+            status: 409,
+            error: 'REVISION_CONFLICT',
+            message: 'Dữ liệu Cloud đã thay đổi trong lúc tick đang chạy — không ghi nhận giao dịch trùng.',
+            bot: latestLock,
+          };
+        }
+
+        if (!lockUpdated || !lockUpdated.length) {
+          const latestLock = await getBotLock();
+          return {
+            ok: false,
+            status: 409,
+            error: 'STALE_FENCING_TOKEN',
+            message: 'Khóa thực thi đã bị thu hồi trước khi commit nhịp tick.',
+            bot: latestLock,
+          };
+        }
+
+        return {
+          ok: true,
+          bot: mapBotRow(lockUpdated[0]),
+          workspace:
+            wsUpdated && wsUpdated.length
+              ? {
+                  ownerId: wsUpdated[0].owner_id,
+                  state: sanitizeWorkspaceState(wsUpdated[0].state_json),
+                  importedEventKeys: Array.isArray(wsUpdated[0].imported_event_keys) ? wsUpdated[0].imported_event_keys : [],
+                  revision: Number(wsUpdated[0].revision),
+                  updatedAt: Number(wsUpdated[0].updated_at),
+                }
+              : null,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          status: 503,
+          error: 'DATABASE_UNAVAILABLE',
+          message: `Lỗi commit atomic lên Neon: ${err instanceof Error ? err.message : 'lỗi mạng'}.`,
+        };
+      }
+    }
+
+    return withMutex(async () => {
+      const curLock = memory.botLock;
+      if (curLock.execId !== execId || Number(curLock.fencingToken) !== Number(fencingToken)) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'STALE_FENCING_TOKEN',
+          message: 'Nhịp tick cũ đã mất quyền thực thi (STOP/PAUSE/TAKEOVER xảy ra trong lúc chạy).',
+          bot: { ...curLock },
+        };
+      }
+      if (stateMutated && memory.workspace.revision !== Number(expectedWorkspaceRevision)) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'REVISION_CONFLICT',
+          message: 'Dữ liệu Cloud đã thay đổi trong lúc tick đang chạy — không ghi nhận giao dịch trùng.',
+          bot: { ...curLock },
+        };
+      }
+
+      let updatedWorkspace = null;
+      if (stateMutated && nextState) {
+        const sanitized = sanitizeWorkspaceState(nextState, memory.workspace.state);
+        sanitized.updatedAt = now;
+        memory.workspace = {
+          ownerId: DEFAULT_OWNER_ID,
+          state: sanitized,
+          importedEventKeys: [...memory.workspace.importedEventKeys],
+          revision: memory.workspace.revision + 1,
+          updatedAt: now,
+        };
+        updatedWorkspace = {
+          ownerId: memory.workspace.ownerId,
+          state: structuredClone(memory.workspace.state),
+          importedEventKeys: [...memory.workspace.importedEventKeys],
+          revision: memory.workspace.revision,
+          updatedAt: memory.workspace.updatedAt,
+        };
+      }
+
+      curLock.execId = null;
+      curLock.execLeaseUntil = null;
+      if (recordTick) {
+        curLock.lastTickAt = now;
+        curLock.lastServerHeartbeatAt = now;
+        curLock.tickCount = Number(curLock.tickCount || 0) + 1;
+      }
+      curLock.lastError = lastError;
+      if (nextBotState) curLock.state = nextBotState;
+      if (renewLease && curLock.state === 'RUNNING') {
+        curLock.leaseUntil = leaseUntil;
+      }
+      curLock.processedExecIds = appendUniqueExecId(curLock.processedExecIds, execId, 100);
+      curLock.revision = Number(curLock.revision || 1) + 1;
+      curLock.updatedAt = now;
+
+      if (logEntry) {
+        const eventId = logEntry.id || `ticklog-${execId}`;
+        if (!memory.logs.some((x) => x.id === eventId)) {
+          memory.logs.unshift({
+            id: eventId,
+            kind: String(logEntry.kind).slice(0, 24),
+            title: String(logEntry.title).slice(0, 140),
+            detail: String(logEntry.detail || '').slice(0, 400),
+            level: ['info', 'good', 'bad'].includes(logEntry.level) ? logEntry.level : 'info',
+            createdAt: now,
+          });
+          if (memory.logs.length > 200) memory.logs.length = 200;
+        }
+      }
+
       persistLocal();
-      return { ...memory.botLock };
+      return {
+        ok: true,
+        bot: { ...curLock, processedExecIds: [...curLock.processedExecIds] },
+        workspace: updatedWorkspace,
+      };
     });
   }
 
   // ---------- Audit Log ----------
-  async function appendLog(kind, title, detail = '', level = 'info', now = Date.now()) {
+  async function appendLog(kind, title, detail = '', level = 'info', now = Date.now(), eventId = null) {
     await init();
+    assertDatabaseAvailable();
     const event = {
-      id: crypto.randomUUID(),
+      id: eventId || crypto.randomUUID(),
       kind: String(kind).slice(0, 24),
       title: String(title).slice(0, 140),
       detail: String(detail || '').slice(0, 400),
@@ -891,20 +1349,24 @@ export function createStorage(options = {}) {
       await sql.transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`INSERT INTO nexo.bot_runtime_log (event_id, owner_id, kind, title, detail, level, created_at)
-            VALUES (${event.id}, ${DEFAULT_OWNER_ID}, ${event.kind}, ${event.title}, ${event.detail}, ${event.level}, ${event.createdAt})`,
+            VALUES (${event.id}, ${DEFAULT_OWNER_ID}, ${event.kind}, ${event.title}, ${event.detail}, ${event.level}, ${event.createdAt})
+            ON CONFLICT (event_id) DO NOTHING`,
       ]);
       return event;
     }
     return withMutex(async () => {
-      memory.logs.unshift(event);
-      if (memory.logs.length > 200) memory.logs.length = 200;
-      persistLocal();
+      if (!memory.logs.some((x) => x.id === event.id)) {
+        memory.logs.unshift(event);
+        if (memory.logs.length > 200) memory.logs.length = 200;
+        persistLocal();
+      }
       return event;
     });
   }
 
   async function listLogs(limit = 40) {
     await init();
+    assertDatabaseAvailable();
     const safeLimit = Math.min(200, Math.max(1, Number(limit) || 40));
     if (sql) {
       const [, rows] = await sql.transaction([
@@ -943,7 +1405,9 @@ export function createStorage(options = {}) {
     importLegacyWorkspace,
     getBotLock,
     applyBotAction,
-    recordBotTick,
+    acquireExecutionLock,
+    releaseExecutionLock,
+    commitBotTickAtomic,
     appendLog,
     listLogs,
   };

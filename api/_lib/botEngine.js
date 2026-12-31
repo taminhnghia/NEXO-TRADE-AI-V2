@@ -7,7 +7,9 @@ import {
   FRAME_MS,
   LIVE_TRADING_ENABLED,
   PAPER_ONLY,
-  QUOTE_FRESH_MS,
+  computeBotExecutionHealth,
+  isValidClosedBars,
+  isValidFreshQuote,
 } from './constants.js';
 import { fetchPublicSnapshot } from './market.js';
 
@@ -39,39 +41,98 @@ export function loadV584Modules() {
 
 export function createBotEngine(storage, options = {}) {
   const snapshotProvider = options.snapshotProvider || fetchPublicSnapshot;
-  let ticking = false;
 
-  async function runTick({ now = Date.now(), reason = 'SCHEDULED_TICK' } = {}) {
+  async function verifyOwnerSessionActive(ownerSessionId, atNow) {
+    if (!ownerSessionId) return { active: false, reason: 'NO_OWNER_SESSION' };
+    const session = await storage.getSessionById(ownerSessionId);
+    if (!session || session.revokedAt) return { active: false, reason: 'SESSION_REVOKED' };
+    if (atNow >= session.lastVerifiedLoginAt + AUTH_MAX_AGE_MS) {
+      return { active: false, reason: 'REAUTH_REQUIRED_48H' };
+    }
+    return { active: true, session };
+  }
+
+  async function runTick({ now = Date.now(), reason = 'SCHEDULED_TICK', execId: requestedExecId = null } = {}) {
     // Hard safety guard — never execute real orders.
     if (!PAPER_ONLY || LIVE_TRADING_ENABLED) {
       throw new Error('LIVE_TRADING_DISABLED');
     }
-    if (ticking) {
-      return { ok: true, skipped: true, reason: 'TICK_ALREADY_IN_PROGRESS' };
-    }
-    ticking = true;
+
+    // P0.2: Acquire DB-backed distributed execution lock (works across instances, cron & manual ticks).
+    let lease;
     try {
-      const bot = await storage.getBotLock();
+      lease = await storage.acquireExecutionLock({ now, requestedExecId });
+    } catch (err) {
+      return {
+        ok: false,
+        status: err?.status || 503,
+        error: err?.code || 'DATABASE_UNAVAILABLE',
+        message: err?.message || 'Không thể lấy khóa thực thi từ database.',
+      };
+    }
+
+    if (!lease.ok) {
+      return {
+        ok: false,
+        skipped: true,
+        status: lease.status || 409,
+        error: lease.error,
+        message: lease.message,
+        bot: lease.bot,
+      };
+    }
+
+    const { execId, fencingToken, bot } = lease;
+    let committed = false;
+
+    try {
       const workspace = await storage.getWorkspace();
       const state = structuredClone(workspace.state);
       const hasOpenPositions = !!(state.positions.Bot || state.positions['Thủ công']);
 
-      // When BOT is stopped and there are no open positions, skip market network calls.
+      // When BOT is stopped/paused and no open positions require SL/TP management, record heartbeat cleanly & skip network.
       if (bot.state !== 'RUNNING' && !hasOpenPositions) {
-        return { ok: true, skipped: true, reason: `BOT_${bot.state}`, bot };
+        const res = await storage.commitBotTickAtomic({
+          execId,
+          fencingToken,
+          expectedWorkspaceRevision: workspace.revision,
+          stateMutated: false,
+          lastError: bot.lastError,
+          nextBotState: null,
+          renewLease: false,
+          recordTick: false,
+          now,
+        });
+        committed = true;
+        if (!res.ok) return res;
+        return {
+          ok: true,
+          skipped: true,
+          reason: `BOT_${bot.state}`,
+          execId,
+          fencingToken,
+          bot: res.bot,
+          executionHealth: computeBotExecutionHealth(res.bot, now),
+        };
       }
 
-      // Check 48h session expiry on the BOT owner (still runs risk exits, blocks opening NEW positions).
-      let ownerExpired48h = false;
-      if (bot.ownerSessionId) {
-        const ownerSession = await storage.getSessionById(bot.ownerSessionId);
-        if (!ownerSession || ownerSession.revokedAt) {
-          ownerExpired48h = true;
-        } else {
-          ownerExpired48h = now >= ownerSession.lastVerifiedLoginAt + AUTH_MAX_AGE_MS;
+      // P0.4: Check 48h session expiry on EVERY server tick (even when there is no trading signal!).
+      const ownerCheck = await verifyOwnerSessionActive(bot.ownerSessionId, now);
+      let ownerExpired48h = !ownerCheck.active;
+      let nextBotState = null;
+      let tickNote = null;
+      let stateMutated = false;
+
+      if (bot.state === 'RUNNING' && ownerExpired48h) {
+        nextBotState = 'PAUSED';
+        tickNote =
+          ownerCheck.reason === 'REAUTH_REQUIRED_48H'
+            ? 'Phiên xác thực đã hết hạn 48 giờ — ngừng mở lệnh mới (vẫn bảo vệ SL/TP vị thế đang mở).'
+            : 'Phiên chủ sở hữu không còn hiệu lực — đã tạm dừng mở lệnh mới (vẫn bảo vệ SL/TP).';
+        if (state.botMeta.pending !== 0) {
+          state.botMeta.pending = 0;
+          stateMutated = true;
         }
-      } else if (bot.state === 'RUNNING') {
-        ownerExpired48h = true;
       }
 
       const libs = loadV584Modules();
@@ -84,25 +145,67 @@ export function createBotEngine(storage, options = {}) {
         snap = await snapshotProvider(state.pair, frame, 220);
       } catch (err) {
         const msg = `Lỗi dữ liệu Bitget: ${err instanceof Error ? err.message : 'không rõ'}`;
-        await storage.recordBotTick({ now, lastError: msg, renewLease: bot.state === 'RUNNING' });
-        return { ok: false, error: 'MARKET_DATA_UNAVAILABLE', message: msg };
+        const commitErr = await storage.commitBotTickAtomic({
+          execId,
+          fencingToken,
+          expectedWorkspaceRevision: workspace.revision,
+          stateMutated,
+          nextState: stateMutated ? state : null,
+          lastError: msg,
+          nextBotState,
+          renewLease: (nextBotState || bot.state) === 'RUNNING',
+          recordTick: true,
+          logEntry: tickNote
+            ? { id: `ticklog-${execId}`, kind: 'AUTH', title: 'Tạm dừng mở lệnh do xác thực 48h', detail: `${tickNote} · ${msg}`, level: 'bad' }
+            : null,
+          now,
+        });
+        committed = true;
+        if (!commitErr.ok) return commitErr;
+        return {
+          ok: false,
+          status: 503,
+          error: 'MARKET_DATA_UNAVAILABLE',
+          message: msg,
+          execId,
+          fencingToken,
+          bot: commitErr.bot,
+          executionHealth: computeBotExecutionHealth(commitErr.bot, now),
+        };
       }
 
-      const { quote, bars } = snap;
-      const quoteFresh =
-        quote &&
-        quote.symbol === state.pair &&
-        Number.isFinite(quote.mark) &&
-        quote.mark > 0 &&
-        Math.abs(now - quote.ts) <= QUOTE_FRESH_MS;
+      const { quote, bars } = snap || {};
 
-      if (!quoteFresh) {
-        await storage.recordBotTick({
+      // P0.5: Validate quote (price, bid, ask, mark, freshness) before ANY processing.
+      if (!isValidFreshQuote(quote, state.pair, now)) {
+        const msg = 'Giá thị trường/bid/ask không hợp lệ hoặc quá hạn; tạm ngừng khớp lệnh ảo.';
+        const commitStale = await storage.commitBotTickAtomic({
+          execId,
+          fencingToken,
+          expectedWorkspaceRevision: workspace.revision,
+          stateMutated,
+          nextState: stateMutated ? state : null,
+          lastError: tickNote ? `${tickNote} · ${msg}` : msg,
+          nextBotState,
+          renewLease: (nextBotState || bot.state) === 'RUNNING',
+          recordTick: true,
+          logEntry: tickNote
+            ? { id: `ticklog-${execId}`, kind: 'AUTH', title: 'Tạm dừng mở lệnh do xác thực 48h', detail: tickNote, level: 'bad' }
+            : null,
           now,
-          lastError: 'Giá thị trường quá hạn; tạm ngừng khớp lệnh ảo.',
-          renewLease: bot.state === 'RUNNING',
         });
-        return { ok: false, error: 'QUOTE_STALE', message: 'Giá thị trường quá hạn.' };
+        committed = true;
+        if (!commitStale.ok) return commitStale;
+        return {
+          ok: false,
+          status: 503,
+          error: 'QUOTE_STALE',
+          message: msg,
+          execId,
+          fencingToken,
+          bot: commitStale.bot,
+          executionHealth: computeBotExecutionHealth(commitStale.bot, now),
+        };
       }
 
       const active = () => [state.positions.Bot, state.positions['Thủ công']].filter(Boolean);
@@ -112,8 +215,8 @@ export function createBotEngine(storage, options = {}) {
           .filter((x) => x.session === state.session && x.source === 'Bot' && Number.isFinite(x.pl))
           .reduce((sum, x) => sum + x.pl, 0);
 
-      let stateMutated = false;
       const actionsTaken = [];
+      let openedNewOrder = false;
 
       const pushLog = (p, event, price, pl, qty, fee) => {
         state.logs.unshift({
@@ -162,8 +265,11 @@ export function createBotEngine(storage, options = {}) {
               state.botMeta.signalReason = 'Bảo vệ vốn: BOT thua liên tiếp 2 vị thế; đã khóa.';
             }
           }
+          // P0.5: targetHit is strictly SEPARATE from locked (capital protection lock).
+          // Reaching targetHit marks profit target achieved WITHOUT stopping further valid entries.
           if (p.source === 'Bot' && botCash() >= state.base * (1 + p.cfg.target / 100) && !state.targetHit) {
             state.targetHit = true;
+            stateMutated = true;
           }
           if (p.source === 'Bot' && botCash() <= state.base * (1 - p.cfg.risk / 100)) {
             state.locked = true;
@@ -194,11 +300,8 @@ export function createBotEngine(storage, options = {}) {
         }
       }
 
-      // 2. Evaluate signals if candles are valid & fresh.
-      const validHistory =
-        Array.isArray(bars) &&
-        bars.length >= 80 &&
-        now - bars.at(-1).t <= 2 * ms + 15_000;
+      // 2. Validate closed contiguous candles before computing signals.
+      const validHistory = isValidClosedBars(bars, ms, now, 80);
 
       if (validHistory) {
         const d = libs.indicators.compute(bars);
@@ -206,9 +309,10 @@ export function createBotEngine(storage, options = {}) {
         state.botMeta.lastBar = bars.at(-1).t;
         state.botMeta.signalSide = sig.side;
         state.botMeta.signalReason = sig.reason;
-        if (bot.state === 'RUNNING' && state.botMeta.lastSignal !== state.botMeta.lastBar) {
+        if (bot.state === 'RUNNING' && !ownerExpired48h && state.botMeta.lastSignal !== state.botMeta.lastBar) {
           state.botMeta.lastSignal = state.botMeta.lastBar;
           state.botMeta.pending = sig.side;
+          stateMutated = true;
         }
       }
 
@@ -223,7 +327,7 @@ export function createBotEngine(storage, options = {}) {
           if (alarm) closePartial(p, p.qty, `${alarm} (server)`);
           continue;
         }
-        const roe = ((ep - p.entry) * p.qty * p.side) / p.margin * 100;
+        const roe = (((ep - p.entry) * p.qty * p.side) / p.margin) * 100;
         if (roe > p.peakROE) {
           p.peakROE = roe;
           stateMutated = true;
@@ -270,7 +374,7 @@ export function createBotEngine(storage, options = {}) {
         }
       }
 
-      // 4. Enforce BOT session loss limit.
+      // 4. Enforce BOT session loss limit (distinct from targetHit!).
       if (state.positions.Bot) {
         const bp = state.positions.Bot;
         if (botCash() + P.pnl(bp, quote.mark) <= state.base * (1 - bp.cfg.risk / 100)) {
@@ -279,52 +383,72 @@ export function createBotEngine(storage, options = {}) {
         }
       }
 
-      // 5. Open new BOT position ONLY when RUNNING, unlocked, valid history, and owner session < 48h!
-      let nextBotState = null;
-      let tickNote = null;
+      // 5. Open new BOT position ONLY when: RUNNING, unlocked (targetHit alone does NOT block!),
+      //    valid closed history, no open Bot position, cooldown elapsed, streak < 2, and owner auth < 48h.
       if (state.locked && bot.state === 'RUNNING') {
         nextBotState = 'PAUSED';
         tickNote = 'BOT đã tự tạm dừng do chạm giới hạn bảo vệ vốn.';
       } else if (
         bot.state === 'RUNNING' &&
+        !ownerExpired48h &&
         validHistory &&
         !state.positions.Bot &&
         !state.locked &&
         state.botMeta.pending &&
         state.botMeta.lastBar >= state.botMeta.coolUntil
       ) {
-        if (ownerExpired48h) {
+        const bs = libs.protection.stats(state.logs, state.session, 'Bot');
+        if (bs.streak >= 2) {
+          state.locked = true;
           nextBotState = 'PAUSED';
-          tickNote = 'Phiên chủ sở hữu quá 48 giờ — BOT ngừng mở lệnh mới (vẫn bảo vệ SL/TP).';
+          tickNote = 'Bảo vệ vốn: hai vị thế BOT thua liên tiếp.';
           state.botMeta.pending = 0;
           stateMutated = true;
         } else {
-          const bs = libs.protection.stats(state.logs, state.session, 'Bot');
-          if (bs.streak >= 2) {
-            state.locked = true;
+          // P0.4: Re-verify auth & lock fencing right before constructing/committing a NEW order!
+          const preCommitAuth = await verifyOwnerSessionActive(bot.ownerSessionId, now);
+          const preCommitLock = await storage.getBotLock();
+          if (!preCommitAuth.active) {
+            ownerExpired48h = true;
             nextBotState = 'PAUSED';
-            tickNote = 'Bảo vệ vốn: hai vị thế BOT thua liên tiếp.';
+            tickNote = 'Phiên xác thực đã hết hạn/thu hồi trước khi khớp lệnh — đã hủy mở mới.';
             state.botMeta.pending = 0;
             stateMutated = true;
+          } else if (
+            preCommitLock.state !== 'RUNNING' ||
+            preCommitLock.execId !== execId ||
+            Number(preCommitLock.fencingToken) !== Number(fencingToken)
+          ) {
+            return {
+              ok: false,
+              status: 409,
+              error: 'STALE_FENCING_TOKEN',
+              message: 'BOT đã nhận lệnh STOP/PAUSE/TAKEOVER trước khi mở vị thế mới.',
+              execId,
+              fencingToken,
+              bot: preCommitLock,
+            };
           } else {
             const strat = state.strategy;
+            // P0.5: Never auto-increase leverage; enforce configured bounds strictly.
+            const lev = Math.min(30, Math.max(1, Number(strat.lev) || 5));
             const effectiveCash = botCash() - P.riskReserve(active().filter((x) => x.source === 'Bot'));
             const sized = libs.protection.size({
               base: state.base,
               cash: effectiveCash,
               margin: strat.margin,
-              lev: strat.lev,
+              lev,
               sl: strat.sl,
               fee: strat.fee,
               risk: strat.risk,
               bid: quote.b,
               ask: quote.a,
             });
-            const margin = Math.min(sized.margin, P.free(state.cash, active(), quote.mark) / (1 + strat.lev * strat.fee));
+            const margin = Math.min(sized.margin, P.free(state.cash, active(), quote.mark) / (1 + lev * strat.fee));
             if (margin >= 1) {
               const side = state.botMeta.pending;
               const entry = side === 1 ? quote.a : quote.b;
-              const notional = margin * strat.lev;
+              const notional = margin * lev;
               const qty = notional / entry;
               const fee = notional * strat.fee;
               const pos = {
@@ -347,6 +471,7 @@ export function createBotEngine(storage, options = {}) {
                 lastCheckedBar: state.botMeta.lastBar,
                 cfg: {
                   ...strat,
+                  lev,
                   margin,
                   mode: libs.marginMode.normalize(state.marginMode),
                   protected: true,
@@ -356,46 +481,81 @@ export function createBotEngine(storage, options = {}) {
                 state.positions.Bot = pos;
                 state.cash -= fee;
                 state.botMeta.pending = 0;
+                openedNewOrder = true;
                 pushLog(pos, 'Vào đợt 1 (server)', entry, -fee, qty, fee);
               }
             } else {
               state.botMeta.pending = 0;
+              stateMutated = true;
               tickNote = sized.reason || 'Vốn khả dụng chung không đủ.';
             }
           }
         }
       }
 
-      if (stateMutated) {
-        await storage.saveWorkspace(state, { expectedRevision: workspace.revision, now });
-      }
-      const updatedBot = await storage.recordBotTick({
-        now,
+      // P0.3: Single atomic fenced commit verifying execId + fencingToken + workspace revision!
+      // Never report success if commit fails (REVISION_CONFLICT / STALE_FENCING_TOKEN / DATABASE_UNAVAILABLE).
+      const logEntry =
+        actionsTaken.length > 0 || tickNote
+          ? {
+              id: `ticklog-${execId}`,
+              kind: ownerExpired48h ? 'AUTH' : 'BOT',
+              title: `Nhịp server (${reason})`,
+              detail: [...actionsTaken, tickNote].filter(Boolean).join(' · '),
+              level: tickNote ? 'bad' : 'info',
+            }
+          : null;
+
+      const commitRes = await storage.commitBotTickAtomic({
+        execId,
+        fencingToken,
+        expectedWorkspaceRevision: workspace.revision,
+        stateMutated,
+        nextState: stateMutated ? state : null,
         lastError: tickNote,
-        nextState: nextBotState,
+        nextBotState,
         renewLease: (nextBotState || bot.state) === 'RUNNING',
+        recordTick: true,
+        logEntry,
+        now,
       });
-      if (actionsTaken.length > 0 || tickNote) {
-        await storage.appendLog(
-          'BOT',
-          `Nhịp server (${reason})`,
-          [...actionsTaken, tickNote].filter(Boolean).join(' · '),
-          tickNote ? 'bad' : 'info',
-          now
-        );
+      committed = true;
+
+      if (!commitRes.ok) {
+        return {
+          ok: false,
+          status: commitRes.status || 409,
+          error: commitRes.error,
+          message: commitRes.message,
+          execId,
+          fencingToken,
+          tradeCommitted: false,
+          bot: commitRes.bot,
+          executionHealth: computeBotExecutionHealth(commitRes.bot, now),
+        };
       }
+
       return {
         ok: true,
         skipped: false,
         stateMutated,
+        openedNewOrder,
+        tradeCommitted: stateMutated,
         actionsTaken,
         tickNote,
-        bot: updatedBot,
+        execId,
+        fencingToken,
+        targetHit: !!state.targetHit,
+        locked: !!state.locked,
+        bot: commitRes.bot,
+        executionHealth: computeBotExecutionHealth(commitRes.bot, now),
         paperOnly: true,
         liveTradingEnabled: false,
       };
     } finally {
-      ticking = false;
+      if (!committed) {
+        await storage.releaseExecutionLock({ execId, fencingToken, now });
+      }
     }
   }
 
