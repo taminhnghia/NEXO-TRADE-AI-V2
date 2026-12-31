@@ -1,0 +1,6 @@
+{
+  "name": "NEXO Trade AI",
+  "description": "NEXO Trade AI V5.8.4 — Dashboard paper-trading nghiên cứu dùng dữ liệu thị trường Bitget công khai, biểu đồ nến và bộ chỉ báo kỹ thuật. Không gửi lệnh thật.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
