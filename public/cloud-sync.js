@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V6.2.0 — Neon-authoritative account and Cloud BOT controls.
+  // NEXO Trade AI V6.2.1 — Neon-authoritative account and Cloud BOT controls.
   // Never import browser demo trading state into the Cloud automatically.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
   const AUTH_WARN_MS = 6 * 60 * 60 * 1000;
@@ -19,6 +19,7 @@
     logs: [],
     sessions: [],
     storage: null,
+    schemaReadiness: null,
     lastPulledAt: null,
   };
   let heartbeatTimer = null;
@@ -46,8 +47,10 @@
     const serverNow = Date.now() + (Number.isFinite(offset) ? offset : 0);
     const deadline = Number(state.auth?.reauthDeadlineAt);
     const deadlineOk = Number.isFinite(deadline) && deadline > 0 ? deadline > serverNow : state.auth?.canOpenNewOrders === true;
+    const schemaOk = state.schemaReadiness?.ready !== false;
     return (
       ready &&
+      schemaOk &&
       state.auth?.authenticated === true &&
       state.auth.canOpenNewOrders === true &&
       !state.auth.authExpired48h &&
@@ -63,6 +66,7 @@
       workspace: ready ? state.sync : null,
       bot: ready ? state.bot : null,
       executionHealth: ready ? state.executionHealth : null,
+      schemaReadiness: state.schemaReadiness ? { ...state.schemaReadiness } : null,
       auth: state.auth
         ? {
             authenticated: state.auth.authenticated === true,
@@ -347,7 +351,7 @@
       publish();
       manageHeartbeat();
       state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
-      setMsg(formatApiError(r, 'Không kết nối được server API V6.2.0.'), 'bad');
+      setMsg(formatApiError(r, 'Không kết nối được server API V6.2.1.'), 'bad');
       if (prevAuth) notifyAuthChanged();
       updateButton();
       return;
@@ -376,6 +380,7 @@
       state.bot = null;
       state.executionHealth = null;
       state.logs = [];
+      state.schemaReadiness = null;
       ready = false;
       publish();
       manageHeartbeat();
@@ -491,6 +496,7 @@
     state.logs = Array.isArray(r.data.logs) ? r.data.logs : [];
     state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
     state.storage = r.data.storage || state.storage;
+    state.schemaReadiness = r.data.schemaReadiness || null;
     if (Number.isFinite(Number(r.data.serverNow))) {
       window.NexoServerClockOffset = Number(r.data.serverNow) - Date.now();
     }
@@ -718,6 +724,12 @@
               }),
             ])
           : null,
+        state.schemaReadiness?.ready === false
+          ? el('div', {
+              class: 'nexo-cs-msg bad',
+              text: `DB_SCHEMA_MISSING: Thiếu ${[...(state.schemaReadiness.missingTables || []), ...(state.schemaReadiness.missingColumns || []), ...(state.schemaReadiness.rlsIssues || [])].join(', ') || 'bảng Neon'}. Chạy ${state.schemaReadiness.requiredMigration || 'neon/005_v621_consolidated_idempotent.sql'} trước khi mở lệnh.`,
+            })
+          : null,
         state.executionHealth?.reason
           ? el('div', { class: 'nexo-cs-msg bad', text: state.executionHealth.reason })
           : null,
@@ -728,7 +740,7 @@
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V6.2.0…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V6.2.1…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
       return;
     }
 
@@ -826,7 +838,7 @@
       container.append(
         el('div', { class: 'nexo-cs-card' }, [
           el('h4', {}, [
-            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V6.2.0)' : 'Đăng nhập bảo mật (48h)' }),
+            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V6.2.1)' : 'Đăng nhập bảo mật (48h)' }),
             el('span', { class: 'nexo-cs-badge warn', text: 'PAPER_ONLY' }),
           ]),
           !auth.hasEnvPasscode || auth.needsSetup ? emailInput : null,
@@ -1189,10 +1201,10 @@
 
     const panel = el(
       'section',
-      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V6.2.0' },
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V6.2.1' },
       [
         el('div', { class: 'nexo-cs-head' }, [
-          el('strong', { text: 'NEXO V6.2.0 · Cloud & BOT' }),
+          el('strong', { text: 'NEXO V6.2.1 · Cloud & BOT' }),
           el('button', {
             type: 'button',
             class: 'nexo-cs-btn',

@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V6.2.0 — Terminal UI Shell (Auth Gate, Emergency Stop, Bitget Demo Diagnostics, Risk Recovery, Strategy Lab, VI/EN, Theme, Daily Report).
+  // NEXO Trade AI V6.2.1 — Terminal UI Shell (Auth Gate, Emergency Stop, Bitget Demo Diagnostics, Risk Recovery, Strategy Lab, VI/EN, Theme, Daily Report).
   // Zero innerHTML. LIVE_TRADING_ENABLED = false.
 
   const LANG_KEY = 'nexo-lang-v1';

@@ -66,11 +66,11 @@ function extractCookieValue(setCookieHeader, name = 'nexo_session') {
 
 async function run() {
   // 0. Hard safety & unified V6.1.1 version invariants
-  assert.equal(APP_VERSION, '6.2.0');
+  assert.equal(APP_VERSION, '6.2.1');
   assert.equal(PAPER_ONLY, true);
   assert.equal(LIVE_TRADING_ENABLED, false);
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  assert.equal(pkg.version, '6.2.0');
+  assert.equal(pkg.version, '6.2.1');
   const apiFiles = fs.readdirSync('api').filter((f) => f.endsWith('.js'));
   assert.deepEqual(apiFiles.sort(), ['auth.js', 'bot.js', 'db-health.js', 'sync.js']);
 
@@ -150,7 +150,7 @@ async function run() {
       assert.equal(rPath.body.ok, true);
       assert.equal(rPath.body.authenticated, true);
       assert.equal(rPath.body.hasEnvPasscode, true);
-      assert.equal(rPath.body.appVersion, '6.2.0');
+      assert.equal(rPath.body.appVersion, '6.2.1');
       assert.equal(rPath.body.authExpired48h, false);
       assert.equal(rPath.body.canOpenNewOrders, true);
       assert.ok(rPath.body.token && typeof rPath.body.token === 'string');
@@ -177,7 +177,7 @@ async function run() {
       assert.equal(rQuery.statusCode, 200);
       assert.equal(rQuery.body.ok, true);
       assert.equal(rQuery.body.authenticated, true);
-      assert.equal(rQuery.body.appVersion, '6.2.0');
+      assert.equal(rQuery.body.appVersion, '6.2.1');
       assert.notEqual(rQuery.body.sessionId, session1Id);
     }
 
@@ -195,7 +195,7 @@ async function run() {
       assert.equal(rCookie.statusCode, 200);
       assert.equal(rCookie.body.authenticated, true);
       assert.equal(rCookie.body.sessionId, session1Id);
-      assert.equal(rCookie.body.appVersion, '6.2.0');
+      assert.equal(rCookie.body.appVersion, '6.2.1');
 
       const rBearer = mockRes();
       await authHandler(
@@ -483,7 +483,7 @@ async function run() {
   // 9. Frontend public/cloud-sync.js + public/index.html regression checks
   const cloudSync = fs.readFileSync('public/cloud-sync.js', 'utf8');
   assert.equal(/V5\.9\.3/.test(cloudSync), false, 'public/cloud-sync.js must not contain stale V5.9.3 labels');
-  assert.ok(cloudSync.includes('V6.2.0'), 'public/cloud-sync.js must display V6.2.0');
+  assert.ok(cloudSync.includes('V6.2.1'), 'public/cloud-sync.js must display V6.2.1');
   assert.ok(cloudSync.includes('authSubmitting'), 'Must guard against concurrent login submissions');
   assert.ok(cloudSync.includes('draftPassword') && cloudSync.includes('draftReauthPassword'), 'Must preserve typed drafts across renders');
   assert.ok(cloudSync.includes('skipAuth: true'), 'Login/setup/reauth must bypass stale in-memory bearerToken');
@@ -496,10 +496,10 @@ async function run() {
   assert.equal(/new Function\b/.test(cloudSync), false, 'cloud-sync.js must contain zero new Function');
 
   const html = fs.readFileSync('public/index.html', 'utf8');
-  assert.ok(html.includes('<title>NEXO Trade AI V6.2.0 — Trading Terminal (Paper & Bitget Demo)</title>'));
-  assert.match(html, /id="appVersionBadge"[^>]*>V6\.2\.0/);
+  assert.ok(html.includes('<title>NEXO Trade AI V6.2.1 — Trading Terminal (Paper & Bitget Demo)</title>'));
+  assert.match(html, /id="appVersionBadge"[^>]*>V6\.2\.1/);
   assert.ok(html.includes('data-nexo-auth="locked"'));
-  assert.ok(html.includes('cloud-sync.js?v=6.2.0'));
+  assert.ok(html.includes('cloud-sync.js?v=6.2.1'));
   assert.equal(/\?v=6\.0\.0|\?v=6\.1\.1/.test(html), false, 'No stale script version refs in index.html');
   assert.match(html, /<canvas id="fChart" aria-label="[^"]+"><\/canvas>/);
 

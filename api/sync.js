@@ -24,6 +24,19 @@ export function createSyncHandler(deps = {}) {
     const action = req._nexoAction || getAction(req, 'state');
     const body = await readJsonBody(req);
     const now = deps.now ? deps.now() : Date.now();
+    const readSchema = async () =>
+      typeof storage.checkSchemaReadiness === 'function'
+        ? storage.checkSchemaReadiness()
+        : {
+            ready: true,
+            status: 'ready',
+            backend: storage.getInfo?.()?.backend || 'unknown',
+            missingTables: [],
+            missingColumns: [],
+            rlsIssues: [],
+            requiredMigration: null,
+            checkedAt: now,
+          };
 
     try {
       await storage.init();
@@ -54,11 +67,12 @@ export function createSyncHandler(deps = {}) {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
 
-        const [workspace, bot, logs, sessions] = await Promise.all([
+        const [workspace, bot, logs, sessions, schemaReadiness] = await Promise.all([
           storage.getWorkspace(),
           storage.getBotLock(),
           storage.listLogs(40),
           storage.listSessions(true),
+          readSchema(),
         ]);
         return sendJson(res, 200, {
           ok: true,
@@ -66,6 +80,7 @@ export function createSyncHandler(deps = {}) {
           paperOnly: PAPER_ONLY,
           liveTradingEnabled: LIVE_TRADING_ENABLED,
           storage: storageInfo,
+          schemaReadiness,
           auth: authCheck.meta,
           workspace,
           bot,
@@ -800,6 +815,17 @@ export function createSyncHandler(deps = {}) {
       if (req.method === 'POST' && action === 'place-chart-order') {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const schema = await readSchema();
+        if (!schema.ready) {
+          const detail = [...(schema.missingTables || []), ...(schema.missingColumns || []), ...(schema.rlsIssues || [])].join(', ');
+          return sendJson(res, 503, {
+            ok: false,
+            error: 'DB_SCHEMA_MISSING',
+            message: `Schema Neon chưa đầy đủ (${detail || 'thiếu bảng'}). Hãy chạy ${schema.requiredMigration || 'neon/005_v621_consolidated_idempotent.sql'} trước khi mở lệnh.`,
+            schemaReadiness: schema,
+            serverNow: now,
+          });
+        }
         const side = Number(body.side);
         const entry = Number(body.price);
         const margin = Number(body.margin);
@@ -1049,6 +1075,15 @@ export function createSyncHandler(deps = {}) {
       res.setHeader('Allow', 'GET, PUT, POST');
       return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', message: 'Phương thức không được hỗ trợ.' });
     } catch (err) {
+      if (err?.code === '42P01') {
+        return sendJson(res, 503, {
+          ok: false,
+          error: 'DB_SCHEMA_MISSING',
+          message: 'Thiếu bảng dữ liệu trên Neon PostgreSQL (ví dụ nexo.execution_orders). Hãy chạy neon/005_v621_consolidated_idempotent.sql trước khi giao dịch.',
+          requiredMigration: 'neon/005_v621_consolidated_idempotent.sql',
+          serverNow: now,
+        });
+      }
       return sendJson(res, err?.status || 503, {
         ok: false,
         error: err?.code || 'DATABASE_UNAVAILABLE',

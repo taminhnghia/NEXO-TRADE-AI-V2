@@ -21,6 +21,19 @@ export function createBotHandler(deps = {}) {
       createExecutionRouter({ storage, nowFn: deps.now || Date.now });
     const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
     const now = deps.now ? deps.now() : Date.now();
+    const readSchema = async () =>
+      typeof storage.checkSchemaReadiness === 'function'
+        ? storage.checkSchemaReadiness()
+        : {
+            ready: true,
+            status: 'ready',
+            backend: storage.getInfo?.()?.backend || 'unknown',
+            missingTables: [],
+            missingColumns: [],
+            rlsIssues: [],
+            requiredMigration: null,
+            checkedAt: now,
+          };
 
     // Public read-only adapter status (zero secrets or credentials ever exposed).
     if (req.method === 'GET' && action === 'exchange-status') {
@@ -99,16 +112,20 @@ export function createBotHandler(deps = {}) {
       if (req.method === 'GET' && action === 'risk-diagnostics') {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
-        const [ws, bot] = await Promise.all([storage.getWorkspace(), storage.getBotLock()]);
+        const [ws, bot, schemaReadiness] = await Promise.all([
+          storage.getWorkspace(),
+          storage.getBotLock(),
+          readSchema(),
+        ]);
         const risk = diagnoseCapitalProtectionLock(ws.state, bot, now);
         const executionHealth = computeBotExecutionHealth(bot, now);
         const unknownOrders =
-          typeof storage.listUnknownOrders === 'function'
+          schemaReadiness.ready && typeof storage.listUnknownOrders === 'function'
             ? await storage.listUnknownOrders({ mode: executionRouter.mode === 'bitget-demo' ? 'bitget-demo' : null, limit: 20 })
             : [];
         if (risk.locked) {
           const condUnknown = risk.recoveryConditions.find((c) => c.code === 'VERIFY_NO_UNKNOWN_ORDERS');
-          if (condUnknown) condUnknown.met = unknownOrders.length === 0;
+          if (condUnknown) condUnknown.met = schemaReadiness.ready && unknownOrders.length === 0;
           const condAuth = risk.recoveryConditions.find((c) => c.code === 'CHECK_AUTH_48H');
           if (condAuth) condAuth.met = !authCheck.meta.authExpired48h;
         }
@@ -116,6 +133,7 @@ export function createBotHandler(deps = {}) {
           ok: true,
           version: APP_VERSION,
           risk,
+          schemaReadiness,
           unknownOrderCount: unknownOrders.length,
           bot,
           executionHealth,
@@ -138,11 +156,16 @@ export function createBotHandler(deps = {}) {
       if (req.method === 'GET' && action !== 'tick') {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
-        const [bot, ws] = await Promise.all([storage.getBotLock(), storage.getWorkspace()]);
+        const [bot, ws, schemaReadiness] = await Promise.all([
+          storage.getBotLock(),
+          storage.getWorkspace(),
+          readSchema(),
+        ]);
         return sendJson(res, 200, {
           ok: true,
           version: APP_VERSION,
           bot,
+          schemaReadiness,
           executionHealth: computeBotExecutionHealth(bot, now),
           risk: diagnoseCapitalProtectionLock(ws.state, bot, now),
           runtimeMode: storageInfo.runtimeMode,
@@ -209,6 +232,17 @@ export function createBotHandler(deps = {}) {
       if (req.method === 'POST' && action === 'demo-order-test') {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const schema = await readSchema();
+        if (!schema.ready) {
+          const detail = [...(schema.missingTables || []), ...(schema.missingColumns || []), ...(schema.rlsIssues || [])].join(', ');
+          return sendJson(res, 503, {
+            ok: false,
+            error: 'DB_SCHEMA_MISSING',
+            message: `Schema Neon chưa đầy đủ (${detail || 'thiếu bảng'}). Hãy chạy ${schema.requiredMigration || 'neon/005_v621_consolidated_idempotent.sql'}.`,
+            schemaReadiness: schema,
+            serverNow: now,
+          });
+        }
         const ws = await storage.getWorkspace();
         const symbol = String(body.symbol || ws.state.pair || 'ZECUSDT').toUpperCase();
         const testRes = await executionRouter.runMinSizeDemoTest({
@@ -254,6 +288,20 @@ export function createBotHandler(deps = {}) {
       const allowExpired = isEmergencyStop || mapped === 'PAUSE' || mapped === 'STOP' || mapped === 'HEARTBEAT';
       const authCheck = await authenticateRequest(req, storage, { allowExpired, now });
       if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+
+      if (mapped === 'START' || mapped === 'RESUME' || mapped === 'TAKEOVER') {
+        const schema = await readSchema();
+        if (!schema.ready) {
+          const detail = [...(schema.missingTables || []), ...(schema.missingColumns || []), ...(schema.rlsIssues || [])].join(', ');
+          return sendJson(res, 503, {
+            ok: false,
+            error: 'DB_SCHEMA_MISSING',
+            message: `Schema Neon chưa đầy đủ (${detail || 'thiếu bảng'}). Chưa cho phép khởi động BOT — hãy chạy ${schema.requiredMigration || 'neon/005_v621_consolidated_idempotent.sql'}.`,
+            schemaReadiness: schema,
+            serverNow: now,
+          });
+        }
+      }
 
       const actionId = body.actionId ? String(body.actionId).slice(0, 100) : null;
       const force = isEmergencyStop || body.force === true;
@@ -307,6 +355,15 @@ export function createBotHandler(deps = {}) {
         serverNow: now,
       });
     } catch (err) {
+      if (err?.code === '42P01') {
+        return sendJson(res, 503, {
+          ok: false,
+          error: 'DB_SCHEMA_MISSING',
+          message: 'Thiếu bảng dữ liệu trên Neon PostgreSQL. Hãy chạy neon/005_v621_consolidated_idempotent.sql.',
+          requiredMigration: 'neon/005_v621_consolidated_idempotent.sql',
+          serverNow: now,
+        });
+      }
       return sendJson(res, err?.status || 503, {
         ok: false,
         error: err?.code || 'DATABASE_UNAVAILABLE',

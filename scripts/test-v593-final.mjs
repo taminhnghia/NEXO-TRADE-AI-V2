@@ -152,7 +152,7 @@ assert.ok(logs.some((l) => /EMERGENCY STOP/.test(l.title)));
 // 6. Hard safety invariants
 assert.equal(PAPER_ONLY, true);
 assert.equal(LIVE_TRADING_ENABLED, false);
-assert.equal(APP_VERSION, '6.2.0');
+assert.equal(APP_VERSION, '6.2.1');
 assert.equal(adapt.ENABLE_SMART_HEDGE_DEFAULT, false);
 const stratLabSrc = fs.readFileSync('public/strategy-lab.js', 'utf8');
 assert.equal(/\.innerHTML\b/.test(stratLabSrc), false);

@@ -148,6 +148,7 @@ export function createStorage(options = {}) {
   let initialized = false;
   let memory = defaultLocalStore(Date.now(), runtimeMode);
   let mutex = Promise.resolve();
+  let schemaCache = null;
 
   function withMutex(fn) {
     const run = mutex.then(fn, fn);
@@ -1773,9 +1774,123 @@ export function createStorage(options = {}) {
     });
   }
 
+  // ---------- V6.2.1: Read-Only Database Schema Readiness Check ----------
+  const REQUIRED_RUNTIME_TABLES = [
+    'auth_config',
+    'auth_sessions',
+    'paper_workspace',
+    'bot_lock',
+    'bot_runtime_log',
+    'execution_orders',
+    'auth_rate_limits',
+  ];
+  const REQUIRED_BOT_LOCK_COLS = [
+    'exec_id',
+    'exec_lease_until',
+    'fencing_token',
+    'last_client_heartbeat_at',
+    'last_server_heartbeat_at',
+    'processed_exec_ids',
+  ];
+  const REQUIRED_RLS_TABLES = [
+    'paper_workspace',
+    'bot_lock',
+    'bot_runtime_log',
+    'execution_orders',
+  ];
+  const MIGRATION_FILE = 'neon/005_v621_consolidated_idempotent.sql';
+
+  async function checkSchemaReadiness({ force = false } = {}) {
+    await init();
+    const checkedAt = Date.now();
+    if (!sql) {
+      if (backend === 'neon-postgres' && !connected) {
+        return {
+          ready: false,
+          status: 'unavailable',
+          backend,
+          missingTables: [],
+          missingColumns: [],
+          rlsIssues: [],
+          requiredMigration: MIGRATION_FILE,
+          checkedAt,
+        };
+      }
+      return {
+        ready: true,
+        status: 'ready',
+        backend,
+        missingTables: [],
+        missingColumns: [],
+        rlsIssues: [],
+        requiredMigration: null,
+        checkedAt,
+      };
+    }
+
+    if (!force && schemaCache) {
+      const ttl = schemaCache.ready ? 60_000 : 10_000;
+      if (checkedAt - schemaCache.checkedAt < ttl) {
+        return schemaCache;
+      }
+    }
+
+    try {
+      const [tableRows, colRows, rlsRows] = await Promise.all([
+        sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'nexo' AND table_type = 'BASE TABLE'`,
+        sql`SELECT column_name FROM information_schema.columns WHERE table_schema = 'nexo' AND table_name = 'bot_lock'`,
+        sql`SELECT c.relname AS table_name, c.relrowsecurity AS rls_enabled, c.relforcerowsecurity AS rls_forced
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'nexo' AND c.relkind = 'r'`,
+      ]);
+      const presentTables = new Set((tableRows || []).map((r) => r.table_name));
+      const presentCols = new Set((colRows || []).map((r) => r.column_name));
+      const rlsMap = new Map((rlsRows || []).map((r) => [r.table_name, r]));
+
+      const missingTables = REQUIRED_RUNTIME_TABLES.filter((t) => !presentTables.has(t));
+      const missingColumns = presentTables.has('bot_lock')
+        ? REQUIRED_BOT_LOCK_COLS.filter((c) => !presentCols.has(c)).map((c) => `bot_lock.${c}`)
+        : [];
+      const rlsIssues = REQUIRED_RLS_TABLES.filter((t) => {
+        if (!presentTables.has(t)) return false;
+        const info = rlsMap.get(t);
+        return !info || !info.rls_enabled || !info.rls_forced;
+      }).map((t) => `nexo.${t}`);
+
+      const ready = missingTables.length === 0 && missingColumns.length === 0 && rlsIssues.length === 0;
+      const result = {
+        ready,
+        status: ready ? 'ready' : 'schema_missing',
+        backend,
+        missingTables,
+        missingColumns,
+        rlsIssues,
+        requiredMigration: MIGRATION_FILE,
+        checkedAt,
+      };
+      schemaCache = result;
+      return result;
+    } catch {
+      const result = {
+        ready: false,
+        status: 'unavailable',
+        backend,
+        missingTables: [],
+        missingColumns: [],
+        rlsIssues: [],
+        requiredMigration: MIGRATION_FILE,
+        checkedAt,
+      };
+      schemaCache = result;
+      return result;
+    }
+  }
+
   return {
     init,
     getInfo,
+    checkSchemaReadiness,
     getAuthConfig,
     claimAuthConfig,
     createSession,
