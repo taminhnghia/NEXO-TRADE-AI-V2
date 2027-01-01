@@ -435,7 +435,8 @@ async function run() {
     assert.match(uiCode, /Mục tiêu lợi nhuận/);
     assert.match(uiCode, /Khóa bảo vệ vốn/);
     assert.match(uiCode, /Sắp hết hạn 48h/);
-    assert.match(uiCode, /nexo-chart-layout-v1/);
+    assert.match(uiCode, /nexo-cloud-state/);
+    assert.doesNotMatch(uiCode, /localStorage\.setItem|localStorage\.getItem/);
     assert.equal(/\.innerHTML\s*=/.test(uiCode), false, 'cloud-sync.js must not use innerHTML');
 
     const vercelCfg = JSON.parse(fs.readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));

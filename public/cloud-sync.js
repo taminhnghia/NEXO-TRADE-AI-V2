@@ -1,10 +1,8 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V5.9.2 — Compact unified Cloud & BOT status cluster (non-invasive).
-  // Preserves 100% of V5.8.4 trading UI, layout, calculations, whitepaper, and localStorage compatibility.
+  // NEXO Trade AI V5.9.3 — Neon-authoritative account and Cloud BOT controls.
+  // Never import browser demo trading state into the Cloud automatically.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
-  const LEGACY_KEY = 'nexo-futures-v4';
-  const CHART_LAYOUT_KEY = 'nexo-chart-layout-v1';
   const AUTH_WARN_MS = 6 * 60 * 60 * 1000;
   const CSRF_HEADER = { 'X-Requested-With': 'NEXOTradeAI' };
 
@@ -25,6 +23,16 @@
   };
   let heartbeatTimer = null;
   let pollTimer = null;
+  let pendingPull = null;
+  let ready = false;
+  let mutation = false;
+
+  function publish() {
+    window.dispatchEvent(new CustomEvent('nexo-cloud-state', { detail: { ready, workspace: ready ? state.sync : null, bot: ready ? state.bot : null, executionHealth: ready ? state.executionHealth : null } }));
+  }
+  function acceptWorkspace(ws) {
+    if (ws?.state && (!state.sync || Number(ws.revision) >= Number(state.sync.revision))) state.sync = ws;
+  }
 
   const fmtTime = (ts) =>
     Number.isFinite(Number(ts)) && Number(ts) > 0
@@ -70,76 +78,6 @@
     return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
-  function readLegacyLocal() {
-    try {
-      const raw = localStorage.getItem(LEGACY_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function readChartLayoutLocal() {
-    try {
-      const raw = localStorage.getItem(CHART_LAYOUT_KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function applyWorkspaceToLegacyLocal(wsState) {
-    if (!wsState || typeof wsState !== 'object') return false;
-    try {
-      const merged = {
-        base: wsState.base,
-        cash: wsState.cash,
-        closed: wsState.closed,
-        wins: wsState.wins,
-        locked: !!wsState.locked,
-        targetHit: !!wsState.targetHit,
-        logs: Array.isArray(wsState.logs) ? wsState.logs : [],
-        positions: wsState.positions || { Bot: null, 'Thủ công': null },
-        cycle: wsState.cycle || 0,
-        session: wsState.session || Date.now(),
-        pair: wsState.pair || 'ZECUSDT',
-        frame: wsState.frame || '15m',
-        marginMode: wsState.marginMode === 'cross' ? 'cross' : 'isolated',
-      };
-      localStorage.setItem(LEGACY_KEY, JSON.stringify(merged));
-      if (wsState.chartLayout && typeof wsState.chartLayout === 'object' && !Array.isArray(wsState.chartLayout)) {
-        localStorage.setItem(CHART_LAYOUT_KEY, JSON.stringify(wsState.chartLayout));
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function collectCurrentStrategyFromDom() {
-    const val = (id, fallback) => {
-      const n = Number(document.getElementById(id)?.value);
-      return Number.isFinite(n) ? n : fallback;
-    };
-    return {
-      pair: document.getElementById('fPair')?.value || 'ZECUSDT',
-      frame: document.getElementById('fFrame')?.value || '15m',
-      marginMode: document.getElementById('fMode')?.value === 'cross' ? 'cross' : 'isolated',
-      margin: val('fMargin', 10),
-      lev: val('fLev', 5),
-      fee: val('fFee', 0.06) / 100,
-      tp: val('fTp', 0.5) / 100,
-      sl: val('fSl', 0.4) / 100,
-      risk: val('fRisk', 2),
-      target: val('fTarget', 5),
-      early: val('fEarly', 12),
-      peak: val('fPeak', 15),
-      recover: val('fRecover', 5),
-      maxHold: val('fMaxHold', 0),
-    };
-  }
-
   async function api(url, opts = {}) {
     const headers = {
       ...CSRF_HEADER,
@@ -147,12 +85,14 @@
       ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
       ...(opts.headers || {}),
     };
-    const res = await fetch(url, {
+    let res;
+    try { res = await fetch(url, {
       ...opts,
       credentials: 'same-origin',
       headers,
       body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
     });
+    } catch { return { ok: false, status: 0, data: { message: 'Mất kết nối máy chủ. Vui lòng thử lại.' } }; }
     let data = {};
     try {
       data = await res.json();
@@ -178,6 +118,7 @@
         short: 'BOT: —',
       };
     }
+    if (!ready) return { dot: "warn", text: "Đang chờ dữ liệu Neon", short: "Chưa đồng bộ" };
     if (state.auth.authExpired48h) {
       return { dot: 'bad', text: 'Hết hạn 48h', short: 'Tạm dừng mở mới' };
     }
@@ -259,8 +200,12 @@
   async function refreshStatus() {
     const r = await api('/api/auth/status');
     if (!r.ok) {
+      state.auth = null;
+      ready = false;
+      publish();
+      manageHeartbeat();
       state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
-      setMsg(r.data?.message || 'Không kết nối được server API V5.9.2.', 'bad');
+      setMsg(r.data?.message || 'Không kết nối được server API V5.9.3.', 'bad');
       updateButton();
       return;
     }
@@ -281,17 +226,32 @@
       state.bot = null;
       state.executionHealth = null;
       state.logs = [];
+      ready = false;
+      publish();
     }
     updateButton();
     render();
   }
 
-  async function pullSync(silent = false) {
-    const r = await api('/api/sync');
+  function pullSync(silent = false) {
+    if (pendingPull) return pendingPull;
+    pendingPull = doPullSync(silent).finally(() => { pendingPull = null; });
+    return pendingPull;
+  }
+
+  async function doPullSync(silent = false) {
+    const sessionId = state.auth?.sessionId;
+    const r = await api('/api/sync', { cache: 'no-store' });
+    if (sessionId !== state.auth?.sessionId || !state.auth?.authenticated) return null;
     if (!r.ok) {
+      ready = false;
+      publish();
+      state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Cloud' };
       if (r.status === 401) {
         bearerToken = null;
+        state.sync = null; state.bot = null; state.executionHealth = null;
         if (state.auth) state.auth.authenticated = false;
+        manageHeartbeat();
       } else if (r.status === 503) {
         state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Neon' };
       }
@@ -300,9 +260,11 @@
       render();
       return null;
     }
-    state.sync = r.data.workspace;
-    state.bot = r.data.bot;
-    state.executionHealth = r.data.executionHealth || null;
+    if (!r.data.workspace?.state || r.data.storage?.backend !== 'neon-postgres' || r.data.storage?.connected !== true) {
+      ready = false; state.storage = r.data.storage || null; publish(); updateButton(); render(); return null;
+    }
+    acceptWorkspace(r.data.workspace);
+    if (!state.bot || Number(r.data.bot?.revision) >= Number(state.bot.revision)) { state.bot = r.data.bot; state.executionHealth = r.data.executionHealth || null; }
     state.logs = Array.isArray(r.data.logs) ? r.data.logs : [];
     state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
     state.storage = r.data.storage || state.storage;
@@ -313,6 +275,8 @@
       window.NexoServerClockOffset = Number(r.data.serverNow) - Date.now();
     }
     state.lastPulledAt = r.data.serverNow || Date.now();
+    ready = true;
+    publish();
     manageHeartbeat();
     if (!silent) setMsg(`Đã tải dữ liệu Cloud (rev ${state.sync.revision}).`, 'good');
     updateButton();
@@ -320,92 +284,28 @@
     return r.data;
   }
 
-  async function importLocalToCloud() {
-    const legacy = readLegacyLocal();
-    if (!legacy) {
-      setMsg('Không tìm thấy nhật ký cục bộ nexo-futures-v4 trên thiết bị này.', 'bad');
-      return;
-    }
-    state.loading = true;
-    render();
-    const chartLayout = readChartLayoutLocal();
-    const r = await api('/api/sync/import-legacy', {
-      method: 'POST',
-      body: {
-        legacy: {
-          ...legacy,
-          strategy: collectCurrentStrategyFromDom(),
-          ...(chartLayout ? { chartLayout } : {}),
-        },
-      },
-    });
-    state.loading = false;
-    if (!r.ok) {
-      setMsg(r.data?.message || 'Không thể nhập dữ liệu cục bộ lên Cloud.', 'bad');
-      return;
-    }
-    state.sync = r.data.workspace;
-    setMsg(
-      `Đã đồng bộ an toàn lên Cloud (+${r.data.addedEvents} sự kiện mới, ${r.data.preservedCloud ? 'giữ nguyên dữ liệu Cloud' : 'khởi tạo từ thiết bị'}).`,
-      'good'
-    );
-    await pullSync(true);
-  }
-
-  async function pushLocalToCloud() {
-    const local = readLegacyLocal();
-    if (!local) {
-      setMsg('Chưa có dữ liệu nexo-futures-v4 trên trình duyệt để đẩy lên.', 'bad');
-      return;
-    }
-    state.loading = true;
-    render();
-    const chartLayout = readChartLayoutLocal();
-    const r = await api('/api/sync', {
-      method: 'PUT',
-      body: {
-        expectedRevision: state.sync?.revision ?? null,
-        state: {
-          ...local,
-          strategy: collectCurrentStrategyFromDom(),
-          ...(chartLayout ? { chartLayout } : {}),
-        },
-      },
-    });
-    state.loading = false;
-    if (!r.ok) {
-      if (r.status === 409 && r.data?.workspace) state.sync = r.data.workspace;
-      setMsg(r.data?.message || 'Không thể lưu trạng thái lên Cloud.', 'bad');
-      return;
-    }
-    state.sync = r.data.workspace;
-    setMsg(`Đã lưu lên Cloud (rev ${state.sync.revision}).`, 'good');
-    await pullSync(true);
-  }
-
-  function restoreCloudToBrowser() {
-    if (!state.sync?.state) return;
-    const local = readLegacyLocal();
-    const hasLocal =
-      local && ((local.logs && local.logs.length > 0) || local.positions?.Bot || local.positions?.['Thủ công']);
-    if (
-      hasLocal &&
-      !confirm(
-        'Áp dụng bản Cloud (rev ' +
-          state.sync.revision +
-          ') xuống trình duyệt này và tải lại giao diện? Hãy đảm bảo bạn đã nhập nhật ký cục bộ lên Cloud nếu cần.'
-      )
-    ) {
-      return;
-    }
-    if (applyWorkspaceToLegacyLocal(state.sync.state)) {
-      location.reload();
-    } else {
-      setMsg('Không ghi được dữ liệu xuống localStorage trình duyệt.', 'bad');
-    }
+  async function tradeAction(action, detail = {}) {
+    if (!ready || !state.auth?.authenticated || mutation || state.loading) return { ok: false, message: 'Cloud chưa sẵn sàng hoặc đang xử lý thao tác khác.' };
+    mutation = true;
+    const sessionId = state.auth.sessionId;
+    try {
+      const r = await api('/api/sync/' + action, {
+        method: 'POST', body: { ...detail, expectedRevision: state.sync.revision },
+      });
+      if (sessionId !== state.auth?.sessionId || !state.auth?.authenticated) return { ok: false, message: 'Phiên đã thay đổi.' };
+      if (!r.ok || r.data?.ok !== true) {
+        await pullSync(true);
+        return { ok: false, message: r.data?.message || 'Máy chủ chưa xác nhận thao tác.' };
+      }
+      acceptWorkspace(r.data.workspace);
+      publish();
+      await pullSync(true);
+      return r.data;
+    } finally { mutation = false; }
   }
 
   async function sendBotAction(action, extra = {}) {
+    if (state.loading || mutation || (!ready && !['stop', 'pause', 'emergency-stop'].includes(action))) return { ok: false, message: 'Cloud chưa sẵn sàng.' };
     state.loading = true;
     render();
     const r = await api(`/api/bot/${action}`, {
@@ -418,13 +318,16 @@
       if (r.data?.executionHealth) state.executionHealth = r.data.executionHealth;
       setMsg(r.data?.message || `Thao tác ${action.toUpperCase()} không thành công.`, 'bad');
       updateButton();
-      return;
+      await pullSync(true);
+      return { ok: false, message: r.data?.message || 'Máy chủ từ chối thao tác BOT.' };
     }
     state.bot = r.data.bot;
     state.executionHealth = r.data.executionHealth || state.executionHealth;
     setMsg(`Trạng thái BOT: ${state.bot.state}${r.data.idempotent ? ' (idempotent)' : ''}.`, 'good');
+    publish();
     manageHeartbeat();
     await pullSync(true);
+    return r.data;
   }
 
   async function runServerTick() {
@@ -472,7 +375,7 @@
       heartbeatTimer = setInterval(() => {
         api('/api/bot/heartbeat', { method: 'POST', body: { actionId: makeActionId('hb') } })
           .then((r) => {
-            if (r.ok && r.data?.bot) {
+            if (r.ok && r.data?.bot && (!state.bot || Number(r.data.bot.revision) >= Number(state.bot.revision))) {
               state.bot = r.data.bot;
               if (r.data.executionHealth) state.executionHealth = r.data.executionHealth;
               updateButton();
@@ -528,7 +431,7 @@
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.2…' })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.3…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
       return;
     }
 
@@ -547,7 +450,7 @@
           : auth.hasEnvPasscode
             ? 'Nhập ADMIN_PASSCODE máy chủ'
             : 'Nhập mật khẩu',
-        autocomplete: auth.needsSetup ? 'new-password' : 'current-password',
+        autocomplete: 'off',
       });
       const submit = async () => {
         const endpoint = auth.needsSetup ? '/api/auth/setup' : '/api/auth/login';
@@ -574,13 +477,13 @@
         await pullSync(true);
       };
       passInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') submit();
+        if (e.key === 'Enter' && !state.loading) submit();
       });
 
       container.append(
         el('div', { class: 'nexo-cs-card' }, [
           el('h4', {}, [
-            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V5.9.2)' : 'Đăng nhập bảo mật (48h)' }),
+            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V5.9.3)' : 'Đăng nhập bảo mật (48h)' }),
             el('span', { class: 'nexo-cs-badge warn', text: 'PAPER_ONLY' }),
           ]),
           !auth.hasEnvPasscode || auth.needsSetup ? emailInput : null,
@@ -627,8 +530,9 @@
           class: 'nexo-cs-btn danger',
           text: 'Đăng xuất',
           onclick: async () => {
-            await api('/api/auth/logout', { method: 'POST' });
-            bearerToken = null;
+            const r = await api('/api/auth/logout', { method: 'POST' });
+            if (!r.ok) { setMsg(r.data?.message || "Chưa đăng xuất được.", "bad"); return; }
+            bearerToken = null; ready = false; state.auth = null; state.sync = null; state.bot = null; state.executionHealth = null; publish();
             manageHeartbeat();
             setMsg('Đã đăng xuất phiên hiện tại.', 'info');
             await refreshStatus();
@@ -680,7 +584,7 @@
   }
 
   function renderBotCard(container) {
-    if (!state.auth?.authenticated || !state.bot) return;
+    if (!ready || !state.auth?.authenticated || !state.bot) return;
     const b = state.bot;
     const eh = state.executionHealth;
     const mine = b.ownerSessionId && b.ownerSessionId === state.auth.sessionId;
@@ -707,8 +611,8 @@
         el('div', { class: 'nexo-cs-row' }, [
           el('button', {
             class: 'nexo-cs-btn primary',
-            disabled: state.loading || expired48 || b.state === 'RUNNING',
-            text: b.state === 'PAUSED' ? 'Tiếp tục BOT' : 'Bắt đầu BOT',
+            disabled: state.loading || expired48 || capitalLocked || b.state === 'RUNNING',
+            text: b.state === 'PAUSED' ? 'Tiếp tục BOT' : 'Chạy cấu hình đã lưu',
             onclick: () => sendBotAction(b.state === 'PAUSED' ? 'resume' : 'start'),
           }),
           el('button', {
@@ -758,7 +662,7 @@
   }
 
   function renderSyncCard(container) {
-    if (!state.auth?.authenticated || !state.sync) return;
+    if (!ready || !state.auth?.authenticated || !state.sync) return;
     const s = state.sync.state || {};
     container.append(
       el('div', { class: 'nexo-cs-card' }, [
@@ -770,26 +674,8 @@
         el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Vị thế đang mở' }), el('b', { text: `BOT: ${s.positions?.Bot ? 'MỞ' : '—'} · TC: ${s.positions?.['Thủ công'] ? 'MỞ' : '—'}` })]),
         el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Nhật ký Cloud' }), el('b', { text: `${s.logs?.length || 0} dòng` })]),
         el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Cặp / Khung' }), el('b', { text: `${s.pair || 'ZECUSDT'} · ${s.frame || '15m'}` })]),
-        el('div', { class: 'nexo-cs-row' }, [
-          el('button', {
-            class: 'nexo-cs-btn primary',
-            disabled: state.loading || !!state.auth.authExpired48h,
-            text: 'Nhập V5.8.4 lên Cloud',
-            onclick: importLocalToCloud,
-          }),
-          el('button', {
-            class: 'nexo-cs-btn',
-            disabled: state.loading || !!state.auth.authExpired48h,
-            text: 'Đẩy bản này lên Cloud',
-            onclick: pushLocalToCloud,
-          }),
-          el('button', {
-            class: 'nexo-cs-btn',
-            disabled: state.loading,
-            text: 'Áp dụng Cloud về máy',
-            onclick: restoreCloudToBrowser,
-          }),
-        ]),
+        el('div', { class: 'nexo-cs-msg', text: 'Neon là nguồn dữ liệu duy nhất. Không nhập hoặc ghi đè số dư demo từ trình duyệt.' }),
+        el('button', { class: 'nexo-cs-btn', disabled: state.loading, text: 'Làm mới dữ liệu Cloud', onclick: () => pullSync(false) }),
       ])
     );
   }
@@ -847,6 +733,13 @@
   }
 
   function render() {
+    const locked = state.auth?.authenticated !== true;
+    if (locked && ready) { ready = false; publish(); }
+    document.body.dataset.nexoAuth = locked ? 'locked' : 'unlocked';
+    for (const node of [document.querySelector('header'), document.querySelector('body > .layout')]) {
+      if (node) node.inert = locked;
+    }
+    if (locked) state.open = true;
     const panel = document.getElementById('cloudSyncPanel');
     if (!panel) return;
     panel.hidden = !state.open;
@@ -895,10 +788,10 @@
 
     const panel = el(
       'section',
-      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V5.9.2' },
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V5.9.3' },
       [
         el('div', { class: 'nexo-cs-head' }, [
-          el('strong', { text: 'NEXO V5.9.2 · Cloud & BOT' }),
+          el('strong', { text: 'NEXO V5.9.3 · Cloud & BOT' }),
           el('button', {
             type: 'button',
             class: 'nexo-cs-btn',
@@ -917,41 +810,20 @@
     document.body.append(panel);
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && state.open) {
+      if (e.key === 'Escape' && state.open && state.auth?.authenticated) {
         state.open = false;
         render();
         btn.focus();
       }
     });
 
-    window.addEventListener('nexo-chart-trade', async (ev) => {
-      const detail = ev?.detail;
-      if (!detail || !state.auth?.authenticated) return;
-      const actionMap = {
-        'adjust-protection': '/api/sync/adjust-protection',
-        'partial-close': '/api/sync/partial-close',
-        'limit-close': '/api/sync/limit-close',
-        'cancel-limit-close': '/api/sync/cancel-limit-close',
-        'batch-close': '/api/sync/batch-close',
-        'place-chart-order': '/api/sync/place-chart-order',
-      };
-      const url = actionMap[detail.action];
-      if (!url) return;
-      try {
-        const res = await api(url, {
-          method: 'POST',
-          body: { ...detail, expectedRevision: state.sync?.revision ?? null },
-        });
-        if (res.ok && res.data?.workspace) {
-          state.sync = res.data.workspace;
-          updateButton();
-        } else if (!res.ok && res.data?.message) {
-          window.NexoNotify?.push(`Cloud sync (${detail.action}): ${res.data.message}`, 'bad');
-        }
-      } catch {}
-    });
-
     window.NexoCloud = {
+      isAuthenticated: () => state.auth?.authenticated === true,
+      isReady: () => ready && !mutation && !state.loading,
+      botAction: (action) => sendBotAction(action),
+      tradeAction,
+      getBotState: () => state.bot?.state || null,
+      canOpenNewOrders: () => ready && state.auth?.authenticated === true && state.auth.canOpenNewOrders === true && !state.auth.authExpired48h && Number(state.auth.reauthDeadlineAt) > Date.now() + (window.NexoServerClockOffset || 0),
       refresh: () => refreshStatus(),
       open: () => {
         state.open = true;
@@ -960,10 +832,13 @@
       },
     };
 
+    render();
     refreshStatus();
     pollTimer = setInterval(() => {
       updateButton();
-      if (state.open && state.auth?.authenticated) {
+      if (state.auth?.authenticated && !mutation && !state.loading) {
+        // Do not replace a password field while TIM is typing.
+        if (document.activeElement?.type === 'password') return;
         pullSync(true);
       }
     }, 15_000);

@@ -368,8 +368,8 @@
       showConfirm(
         `Đặt ${side === 1 ? 'LONG' : 'SHORT'} ảo @ ${fmtP(ref)}`,
         `Ký quỹ ${margin} USDT × ${lev}× · SL ${fmtP(stop)} (-${estRisk.toFixed(2)}) · TP ${fmtP(target)} (+${estGain.toFixed(2)})`,
-        () => {
-          const res = bridge.placeOrderAtPrice(side, margin, lev, stop, target, `Đặt từ mức giá biểu đồ ${fmtP(ref)}`);
+        async () => {
+          const res = await bridge.placeOrderAtPrice(side, margin, lev, stop, target, `Đặt từ mức giá biểu đồ ${fmtP(ref)}`);
           if (!res?.ok && res?.message) window.NexoNotify?.push(res.message, 'bad');
         }
       );
@@ -394,8 +394,8 @@
                 showConfirm(
                   `Đặt TP (${p0.source})`,
                   `Đặt TP @ ${fmtP(tpPrice)}`,
-                  () => {
-                    const r = bridge.adjustPosition(p0.source, null, tpPrice);
+                  async () => {
+                    const r = await bridge.adjustPosition(p0.source, null, tpPrice);
                     if (!r?.ok && r?.message) window.NexoNotify?.push(r.message, 'bad');
                   }
                 );
@@ -412,8 +412,8 @@
                 showConfirm(
                   `Đặt SL (${p0.source})`,
                   `Đặt SL @ ${fmtP(slPrice)}`,
-                  () => {
-                    const r = bridge.adjustPosition(p0.source, slPrice, null);
+                  async () => {
+                    const r = await bridge.adjustPosition(p0.source, slPrice, null);
                     if (!r?.ok && r?.message) window.NexoNotify?.push(r.message, 'bad');
                   }
                 );
@@ -523,8 +523,8 @@
       showConfirm(
         `Điều chỉnh ${drag.kind.toUpperCase()} (${pos.source})`,
         `${fmtP(drag.startPrice)} → ${fmtP(nextP)} · Dự kiến ${netEst >= 0 ? '+' : ''}${netEst.toFixed(2)} USDT sau phí`,
-        () => {
-          const res = bridge.adjustPosition(
+        async () => {
+          const res = await bridge.adjustPosition(
             pos.source,
             drag.kind === 'sl' ? nextP : null,
             drag.kind === 'tp' ? nextP : null
@@ -707,7 +707,7 @@
                     showConfirm(
                       `Đóng 50% (${srcLabel})`,
                       `Giá tham chiếu ${fmtP(mark)} · P/L dự kiến ${fmtU((pnl || 0) * 0.5)} USDT`,
-                      () => bridge.closePosition(p.source, 0.5, 'Đóng 50% trực tiếp trên biểu đồ')
+                      async () => { const r=await bridge.closePosition(p.source, 0.5, 'Đóng 50% trực tiếp trên biểu đồ'); if(!r?.ok)window.NexoNotify?.push(r?.message||'Không thể đóng vị thế.','bad'); }
                     );
                   },
                 }),
@@ -725,7 +725,7 @@
                     showConfirm(
                       `Đóng 100% (${srcLabel})`,
                       `Giá tham chiếu ${fmtP(mark)} · P/L dự kiến ${fmtU(pnl || 0)} USDT`,
-                      () => bridge.closePosition(p.source, 1, 'Đóng toàn bộ trực tiếp trên biểu đồ')
+                      async () => { const r=await bridge.closePosition(p.source, 1, 'Đóng toàn bộ trực tiếp trên biểu đồ'); if(!r?.ok)window.NexoNotify?.push(r?.message||'Không thể đóng vị thế.','bad'); }
                     );
                   },
                 }),
