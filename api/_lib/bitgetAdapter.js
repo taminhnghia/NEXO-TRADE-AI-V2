@@ -412,7 +412,7 @@ export function createBitgetDemoAdapter({
       signed: false,
     });
     const rows = Array.isArray(data) ? data : Array.isArray(data?.list) ? data.list : [];
-    const item = rows.find((r) => String(r?.symbol || '').toUpperCase() === sym) || rows[0];
+    const item = rows.find((r) => String(r?.symbol || '').toUpperCase() === sym);
     if (!item) {
       throw normalizeBitgetError('INSTRUMENT_NOT_FOUND', `Không tìm thấy thông số hợp đồng ${sym} trên Bitget UTA.`, 404);
     }
@@ -423,11 +423,11 @@ export function createBitgetDemoAdapter({
       baseCoin: item.baseCoin || null,
       quoteCoin: item.quoteCoin || 'USDT',
       symbolStatus: item.symbolStatus || 'normal',
-      minTradeNum: Number(item.minTradeNum ?? 0),
-      maxTradeNum: Number(item.maxTradeNum ?? item.maxMarketOrderQty ?? 0),
-      tradeNumScale: Number(item.tradeNumScale ?? 4),
-      priceScale: Number(item.priceScale ?? 4),
-      minTradeAmount: Number(item.minTradeAmount ?? 0),
+      minTradeNum: Number(item.minOrderQty ?? item.minTradeNum ?? 0),
+      maxTradeNum: Number(item.maxOrderQty ?? item.maxTradeNum ?? item.maxMarketOrderQty ?? 0),
+      tradeNumScale: Number(item.quantityPrecision ?? item.tradeNumScale ?? 4),
+      priceScale: Number(item.pricePrecision ?? item.priceScale ?? 4),
+      minTradeAmount: Number(item.minOrderAmount ?? item.minTradeAmount ?? 0),
       minLeverage: Number(item.minLeverage ?? 1),
       maxLeverage: Number(item.maxLeverage ?? 20),
       fundingInterval: Number(item.fundingInterval ?? 8),
@@ -442,7 +442,7 @@ export function createBitgetDemoAdapter({
       signed: false,
     });
     const rows = Array.isArray(data) ? data : [];
-    const item = rows.find((r) => String(r?.symbol || '').toUpperCase() === sym) || rows[0];
+    const item = rows.find((r) => String(r?.symbol || '').toUpperCase() === sym);
     if (!item) {
       throw normalizeBitgetError('INSTRUMENT_NOT_FOUND', `Không tìm thấy thông số hợp đồng ${sym} trên Bitget V2.`, 404);
     }
@@ -489,13 +489,14 @@ export function createBitgetDemoAdapter({
     detectAccountType,
     async getInstrument(symbol) {
       const sym = ensureSymbol(symbol);
-      const preferred = detectedApiVersion || (requestedApiVersion === 'v2-mix' ? 'v2-mix' : 'v3-uta');
-      if (preferred === 'v2-mix') return getInstrumentV2(sym);
+      const preferred = await ensureApiVersion();
       try {
-        return await getInstrumentV3(sym);
+        return await (preferred === 'v2-mix' ? getInstrumentV2(sym) : getInstrumentV3(sym));
       } catch (err) {
-        if (requestedApiVersion === 'v3-uta') throw err;
-        return getInstrumentV2(sym);
+        if (['25100', '40034', 'INSTRUMENT_NOT_FOUND'].includes(String(err?.code))) {
+          throw normalizeBitgetError('DEMO_SYMBOL_UNAVAILABLE', `Bitget Demo không hỗ trợ cặp ${sym} (${preferred}).`, 400);
+        }
+        throw err;
       }
     },
     async placeOrder({
@@ -524,6 +525,41 @@ export function createBitgetDemoAdapter({
       const ver = await ensureApiVersion();
 
       if (ver === 'v3-uta') {
+        // Read the actual account mode even for an explicitly configured UTA adapter.
+        // Never guess a position side when opening or closing a hedge-mode position.
+        let hedgeMode;
+        try {
+          const account = await detectAccountType({ force: !lastAccountSettings });
+          const holdMode = account.settings?.holdMode;
+          if (!['hedge_mode', 'one_way_mode'].includes(holdMode)) {
+            throw normalizeBitgetError('DEMO_HOLD_MODE_UNKNOWN', 'Không xác định được chế độ vị thế Bitget Demo.', 400);
+          }
+          hedgeMode = holdMode === 'hedge_mode';
+          if (!reduceOnly) {
+            const instrument = await adapter.getInstrument(sym);
+            if (instrument.symbolStatus && String(instrument.symbolStatus).toLowerCase() !== 'normal') {
+              throw normalizeBitgetError('DEMO_SYMBOL_UNAVAILABLE', `Bitget Demo chưa cho phép giao dịch ${sym}.`, 400);
+            }
+            const balance = await adapter.getBalance();
+            if (!Number.isFinite(balance.available) || balance.available <= 0) {
+              throw normalizeBitgetError('DEMO_NO_AVAILABLE_BALANCE', 'Ví Bitget Demo không có USDT khả dụng. Số dư PAPER nội bộ không dùng được trên Bitget Demo.', 400);
+            }
+            if (instrument.minTradeNum > 0 && size < instrument.minTradeNum) {
+              throw normalizeBitgetError('QTY_BELOW_MIN', `Khối lượng tối thiểu của ${sym} là ${instrument.minTradeNum}.`, 400);
+            }
+            if (Math.abs(roundDownToScale(size, instrument.tradeNumScale) - size) > 1e-10) {
+              throw normalizeBitgetError('INVALID_QTY_PRECISION', `Khối lượng ${sym} không đúng bước thập phân.`, 400);
+            }
+          }
+        } catch (err) {
+          // All failures in this block occur before POST; don't mark them as an unknown exchange order.
+          const code = String(err?.code || '');
+          const expected = ['DEMO_HOLD_MODE_UNKNOWN', 'DEMO_SYMBOL_UNAVAILABLE', 'DEMO_NO_AVAILABLE_BALANCE', 'QTY_BELOW_MIN', 'INVALID_QTY_PRECISION'];
+          throw normalizeBitgetError(expected.includes(code) ? code : 'DEMO_PREFLIGHT_FAILED', err?.message || 'Chưa kiểm tra được Bitget Demo.', 400);
+        }
+        const positionSide = reduceOnly
+          ? (normalizedSide === 'sell' ? 'long' : 'short')
+          : (normalizedSide === 'buy' ? 'long' : 'short');
         const body = {
           category: BITGET_PRODUCT_TYPE,
           symbol: sym,
@@ -531,14 +567,14 @@ export function createBitgetDemoAdapter({
           orderType: normalizedType,
           qty: String(size),
           marginMode: marginMode === 'cross' ? 'crossed' : 'isolated',
-          reduceOnly: reduceOnly ? 'yes' : 'no',
+          ...(hedgeMode ? { posSide: positionSide } : { reduceOnly: reduceOnly ? 'yes' : 'no' }),
           clientOid: cid,
           ...(normalizedType === 'limit' ? { price: String(Number(price)), timeInForce: 'gtc' } : {}),
           ...(Number.isFinite(Number(stopLoss)) && Number(stopLoss) > 0
-            ? { presetStopLossPrice: String(Number(stopLoss)) }
+            ? { stopLoss: String(Number(stopLoss)), slOrderType: 'market' }
             : {}),
           ...(Number.isFinite(Number(takeProfit)) && Number(takeProfit) > 0
-            ? { presetStopSurplusPrice: String(Number(takeProfit)) }
+            ? { takeProfit: String(Number(takeProfit)), tpOrderType: 'market' }
             : {}),
         };
         const data = await requestRaw({ method: 'POST', path: '/api/v3/trade/place-order', body });
