@@ -454,8 +454,8 @@
   async function changeMode(targetMode) {
     if (demoPanelBusy || !modeInfo?.supported || !authState.authenticated || authState.authExpired48h) return;
     const revision = window.NexoCloud?.getPaperSummary?.()?.revision;
-    if (!Number.isInteger(revision)) return;
     const en = lang === 'en';
+    if (!Number.isInteger(revision)) { modeMessage = en?'Cloud ledger not synchronized. Refresh Cloud.':'Sổ Cloud chưa đồng bộ. Hãy làm mới Cloud.'; renderAccountDashboard(); return; }
     if (!confirm(en ? 'Switch simulation profile? BOT must be stopped; risk protection stays locked.' : 'Chuyển hồ sơ mô phỏng? BOT phải dừng; khóa bảo vệ vốn được giữ nguyên.')) return;
     demoPanelBusy = true; modeMessage = ''; renderAccountDashboard();
     try {
@@ -466,7 +466,30 @@
     finally { demoPanelBusy = false; renderAccountDashboard(); }
   }
 
+  function renderQuickModeControls() {
+    const host = document.getElementById('nexoQuickMode');
+    if (!host) return;
+    const en = lang === 'en';
+    const supported = modeInfo?.supported === true;
+    if (!supported) {
+      host.replaceChildren(el('span', { text: en ? 'Checking simulation profiles…' : 'Đang kiểm tra hồ sơ mô phỏng…' }));
+      return;
+    }
+    const disabled = demoPanelBusy || !authState.authenticated || authState.authExpired48h;
+    const active = modeInfo.initialized ? modeInfo.activeMode : null;
+    host.replaceChildren(
+      el('strong', {text:en?'Execution profile':'Hồ sơ giao dịch'}),
+      el('div', {class:'nexo-acct-actions'}, [
+        el('button', {class:`btn ${active==='paper'?'primary':''}`,type:'button',disabled:disabled||active==='paper',text:active==='paper'?'Paper ✓':'Paper',onclick:()=>changeMode('paper')}),
+        el('button', {class:`btn ${active==='bitget-demo'?'primary':''}`,type:'button',disabled:disabled||active==='bitget-demo',text:active==='bitget-demo'?'Bitget Demo ✓':'Bitget Demo',onclick:()=>changeMode('bitget-demo')})
+      ]),
+      el('span',{text:active ? (en?'Simulated funds only; live orders disabled.':'Chỉ dùng tiền mô phỏng; giao dịch thật đã tắt.') : (en?'Choose Paper to keep the existing local ledger.':'Chọn Paper để dùng sổ mô phỏng hiện có.')}),
+      ...(modeMessage ? [el('span',{class:'bad',text:modeMessage,role:'alert'})] : [])
+    );
+  }
+
   function renderAccountDashboard() {
+    renderQuickModeControls();
     const panel = document.querySelector('#realAccount > .panel');
     if (!panel) return;
     let host = document.getElementById('nexoAccountHub');
