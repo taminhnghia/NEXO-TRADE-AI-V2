@@ -716,6 +716,28 @@ export function createBitgetDemoAdapter({
         raw: data,
       };
     },
+    // Conservative account-wide check used exclusively for changing profile.
+    // Never infer an empty account from an unrecognized response shape.
+    async checkFlatAccount() {
+      const ver = await ensureApiVersion();
+      const uta = ver === 'v3-uta';
+      const [pos, orders, ...plans] = await Promise.all([
+        requestRaw({ method: 'GET', path: uta ? '/api/v3/position/current-position' : '/api/v2/mix/position/all-position',
+          query: new URLSearchParams(uta ? { category: BITGET_PRODUCT_TYPE } : { productType: BITGET_PRODUCT_TYPE, marginCoin: 'USDT' }).toString() }),
+        requestRaw({ method: 'GET', path: uta ? '/api/v3/trade/unfilled-orders' : '/api/v2/mix/order/orders-pending',
+          query: new URLSearchParams(uta ? { category: BITGET_PRODUCT_TYPE } : { productType: BITGET_PRODUCT_TYPE }).toString() }),
+        ...(uta ? [requestRaw({ method:'GET', path:'/api/v3/trade/unfilled-strategy-orders',query:new URLSearchParams({category:BITGET_PRODUCT_TYPE}).toString() })]
+          : ['normal_plan','track_plan','profit_loss'].map(planType=>requestRaw({ method:'GET',path:'/api/v2/mix/order/orders-plan-pending',query:new URLSearchParams({ productType:BITGET_PRODUCT_TYPE,planType }).toString() }))),
+      ]);
+      const ps = Array.isArray(pos) ? pos : pos?.list;
+      const os = Array.isArray(orders) ? orders : uta ? orders?.list : orders?.entrustedList;
+      const planLists = plans.map(x=>Array.isArray(x)?x:uta?x?.list:x?.entrustedList);
+      if (!Array.isArray(ps) || !Array.isArray(os) || planLists.some(x=>!Array.isArray(x))) return { verified: false, flat: false };
+      const hasMore = [pos, orders, ...plans].some(x => x && (x.hasMore === true || x.hasNext === true || x.nextCursor || x.nextPageCursor));
+      const pendingPlans = planLists.reduce((n,x)=>n+x.length,0);
+      return { verified: !hasMore, flat: !hasMore && ps.length === 0 && os.length === 0 && pendingPlans === 0, positions: ps.length, orders: os.length, pendingPlans };
+    },
+
     async getOpenOrders({ symbol = null } = {}) {
       const ver = await ensureApiVersion();
       if (ver === 'v3-uta') {

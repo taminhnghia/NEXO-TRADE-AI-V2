@@ -553,7 +553,7 @@
     const sessionId = state.auth.sessionId;
     try {
       const r = await api('/api/sync/' + action, {
-        method: 'POST', body: { ...detail, expectedRevision: state.sync.revision },
+        method: 'POST', body: { ...detail, expectedRevision: state.sync.revision, expectedMode: window.NexoTerminalUI?.getExecutionMode?.() },
       });
       if (sessionId !== state.auth?.sessionId || !state.auth?.authenticated) return { ok: false, message: 'Phiên đã thay đổi.' };
       if (!r.ok || r.data?.ok !== true) {
@@ -577,7 +577,7 @@
     render();
     const r = await api(`/api/bot/${action}`, {
       method: 'POST',
-      body: { actionId: makeActionId(action), ...extra },
+      body: { actionId: makeActionId(action), ...extra, expectedMode: window.NexoTerminalUI?.getExecutionMode?.() },
     });
     state.loading = false;
     if (!r.ok) {

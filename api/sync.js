@@ -14,7 +14,7 @@ import {
 import { buildDailyReport } from './_lib/dailyReport.js';
 import { createExecutionRouter } from './_lib/execution.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
-import { getRuntime } from './_lib/runtime.js';
+import { getRuntime, modeHttpResponse } from './_lib/runtime.js';
 
 export function createSyncHandler(deps = {}) {
   return async function handler(req, res) {
@@ -93,6 +93,17 @@ export function createSyncHandler(deps = {}) {
           sessions,
           serverNow: now,
         });
+      }
+
+      // Check the selected mode AND revision before any exchange call.
+      if (typeof storage.getModeControl === 'function') {
+        const control = await storage.getModeControl();
+        if (control.supported && !control.activeMode && executionRouter.mode === 'bitget-demo' && action === 'place-chart-order') return sendJson(res,409,{ok:false,error:'MODE_PROFILE_REQUIRED',message:'Hãy chọn hồ sơ Paper hoặc Bitget Demo trong Tài khoản trước khi mở lệnh.'});
+        if (control.activeMode) {
+          if (req.method === 'PUT' || action === 'import-legacy') return sendJson(res,409,{ok:false,error:'PROFILE_SERVER_MANAGED',message:'Hồ sơ chế độ chỉ được ghi qua thao tác Cloud chuyên biệt.'});
+          const current = await storage.getWorkspace();
+          if (body.expectedMode !== executionRouter.mode || body.expectedRevision !== current.revision) return sendJson(res,409,{ok:false,error:'MODE_OR_REVISION_CHANGED',message:'Chế độ hoặc dữ liệu Cloud đã đổi. Hãy đồng bộ lại trước khi thao tác.'});
+        }
       }
 
       // POST /api/sync?action=import-legacy — Non-destructive idempotent import of V5.8.4 localStorage journal
@@ -1120,4 +1131,16 @@ export function createSyncHandler(deps = {}) {
   };
 }
 
-export default createSyncHandler();
+export default async function modeAwareSync(req, res) {
+  const mutation = req.method !== 'GET';
+  try {
+    if (mutation) {
+      const auth = await authenticateRequest(req, getRuntime().storage, { allowExpired: true });
+      if (!auth.ok) return sendJson(res,auth.status,auth);
+    }
+    const result = await modeHttpResponse({ mutation }, (runtime, captured) => createSyncHandler(runtime)(req,captured), res);
+    if (result?.modeBusy) return sendJson(res,result.status,result);
+  } catch (err) {
+    if (!res.headersSent) return sendJson(res, err?.status || 503, { ok:false,error:err?.code || 'MODE_RUNTIME_UNAVAILABLE',message:'Không xác minh được trạng thái thực thi Cloud.' });
+  }
+}

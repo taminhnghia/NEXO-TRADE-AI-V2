@@ -7,7 +7,7 @@ import authHandler from './api/auth.js';
 import syncHandler from './api/sync.js';
 import botHandler from './api/bot.js';
 import { APP_VERSION, BOT_TICK_INTERVAL_MS, LIVE_TRADING_ENABLED, PAPER_ONLY } from './api/_lib/constants.js';
-import { getRuntime } from './api/_lib/runtime.js';
+import { getRuntime, withModeRuntime } from './api/_lib/runtime.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -255,7 +255,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function bootstrap() {
-  const { storage, botEngine } = getRuntime();
+  const { storage } = getRuntime();
   await storage.init();
 
   const schedulerDisabled = String(process.env.DISABLE_IN_PROCESS_SCHEDULER || '').toLowerCase() === 'true';
@@ -265,7 +265,7 @@ async function bootstrap() {
   // Runs even when all Desktop/Mobile browser tabs are closed.
   if (!schedulerDisabled) {
     tickTimer = setInterval(() => {
-      botEngine.runTick({ reason: 'SERVER_INTERVAL' }).catch((err) => {
+      withModeRuntime({ mutation: true }, runtime => runtime.botEngine.runTick({ reason: 'SERVER_INTERVAL' })).catch((err) => {
         console.error('[NEXO BOT tick]', err?.message || err);
       });
     }, BOT_TICK_INTERVAL_MS);

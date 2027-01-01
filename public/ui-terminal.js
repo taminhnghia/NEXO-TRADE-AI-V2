@@ -122,6 +122,8 @@
   let exchangeInfo = { mode: 'paper', configured: true, apiVersion: 'paper', accountType: 'PAPER', connected: false, paperOnly: true, liveTradingEnabled: false };
   let lastDiag = null;
   let demoOverview = null;
+  let modeInfo = null;
+  let modeMessage = '';
   let demoOverviewAt = 0;
   let overviewPending = null;
   const OVERVIEW_MAX_AGE = 120_000;
@@ -321,6 +323,7 @@
   function getEntryBlock(symbol) {
     const en = lang === 'en';
     if (!exchangeChecked) return en ? 'Checking execution mode.' : 'Đang xác minh chế độ giao dịch.';
+    if (modeInfo?.supported && !modeInfo.initialized && exchangeInfo.mode === 'bitget-demo') return en ? 'Choose a simulation profile in Account before trading.' : 'Chọn hồ sơ mô phỏng trong Tài khoản trước khi giao dịch.';
     if (exchangeInfo.mode !== 'bitget-demo') return exchangeInfo.mode === 'paper' ? '' : (en ? 'Execution mode unavailable.' : 'Chế độ giao dịch không khả dụng.');
     if (!demoOverview || Date.now() - demoOverviewAt > OVERVIEW_MAX_AGE || !demoOverview.authenticated || demoOverview.activeMode !== 'bitget-demo') {
       return en ? 'Demo verification required. Refresh the account check.' : 'Cần xác minh Bitget Demo. Hãy kiểm tra lại tài khoản.';
@@ -360,7 +363,7 @@
       const res = await fetch('/api/auth?action=status', { credentials: 'include', cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
-        if (authState.sessionId !== (data.sessionId || null)) { demoOverview = null; demoOverviewAt = 0; }
+        if (authState.sessionId !== (data.sessionId || null)) { modeInfo = null; demoOverview = null; demoOverviewAt = 0; }
         authState = {
           checked: true,
           authenticated: Boolean(data.authenticated),
@@ -376,10 +379,15 @@
         if (exData?.exchange) { exchangeInfo = exData.exchange; exchangeChecked = true; }
       }
     } catch {}
-    if (!authState.authenticated) { demoOverview = null; demoOverviewAt = 0; lastDiag = null; lastRecon = null; }
+    if (!authState.authenticated) { modeInfo = null; demoOverview = null; demoOverviewAt = 0; lastDiag = null; lastRecon = null; }
     renderAuthGate();
     renderExchangeStatus();
     window.dispatchEvent(new Event('nexo-demo-preflight'));
+    if (authState.authenticated) {
+      const r = await authedApi('/api/bot?action=mode-status', {cache:'no-store'}).catch(()=>({ok:false}));
+      modeInfo = r.ok && r.data?.ok ? r.data : null;
+      renderAccountDashboard();
+    }
     if (authState.authenticated && exchangeInfo.mode === 'bitget-demo') await fetchDemoOverview();
   }
 
@@ -426,6 +434,7 @@
           method: 'POST',
           body: {
             confirm: true,
+            expectedMode: exchangeInfo.mode,
             confirmText: demoTestConfirmText.trim(),
             clientOid: `dt_${Date.now().toString(36)}`,
           },
@@ -442,6 +451,21 @@
     }
   }
 
+  async function changeMode(targetMode) {
+    if (demoPanelBusy || !modeInfo?.supported || !authState.authenticated || authState.authExpired48h) return;
+    const revision = window.NexoCloud?.getPaperSummary?.()?.revision;
+    if (!Number.isInteger(revision)) return;
+    const en = lang === 'en';
+    if (!confirm(en ? 'Switch simulation profile? BOT must be stopped; risk protection stays locked.' : 'Chuyển hồ sơ mô phỏng? BOT phải dừng; khóa bảo vệ vốn được giữ nguyên.')) return;
+    demoPanelBusy = true; modeMessage = ''; renderAccountDashboard();
+    try {
+      const r = await authedApi('/api/bot?action=mode-switch', {method:'POST',body:{targetMode,expectedRevision:revision,confirm:true}});
+      if (r.ok && r.data?.ok) { location.reload(); return; }
+      modeMessage = r.data?.message || (en?'Switch not confirmed. Refresh Cloud.':'Chưa xác nhận chuyển chế độ. Hãy đồng bộ lại.');
+    } catch { modeMessage = en?'Connection error.':'Lỗi kết nối.'; }
+    finally { demoPanelBusy = false; renderAccountDashboard(); }
+  }
+
   function renderAccountDashboard() {
     const panel = document.querySelector('#realAccount > .panel');
     if (!panel) return;
@@ -450,7 +474,8 @@
       host = el('div', { id: 'nexoAccountHub' });
       panel.append(host);
     }
-    const paper = window.NexoCloud?.getPaperSummary?.() || null;
+    const active = window.NexoCloud?.getPaperSummary?.() || null;
+    const paper = modeInfo?.initialized && modeInfo.activeMode === 'bitget-demo' ? (modeInfo.profiles?.paper?.initialized ? modeInfo.profiles.paper : null) : active;
     const isDemoMode = exchangeInfo.mode === 'bitget-demo';
     const demoBal = demoOverview ? demoOverview.balance : (lastDiag?.mode === 'bitget-demo' ? lastDiag.checks?.balance?.data : null) || lastRecon?.exchangeBalance || null;
     const canDemoTest = isDemoMode && authState.authenticated && !authState.authExpired48h && !getEntryBlock('BTCUSDT');
@@ -503,7 +528,12 @@
 
     children.splice(1, 0, el('div', { class: 'nexo-diag-box' }, [
       el('strong', { text: (lang === 'en' ? 'Execution mode: ' : 'Chế độ thực thi: ') + (exchangeChecked ? (isDemoMode ? 'Bitget Demo' : 'Paper') : (lang === 'en' ? 'Checking' : 'Đang kiểm tra')) }),
-      el('span', { text: lang === 'en' ? 'Mode switching is not enabled; the Cloud ledger is not a separate exchange wallet.' : 'Chưa bật chuyển chế độ; sổ Cloud không phải ví riêng của sàn.' }),
+      el('span', { text: modeInfo?.initialized ? (lang === 'en' ? 'Separate Cloud profiles; exchange funds are verified separately.' : 'Hai hồ sơ Cloud độc lập; số dư sàn được xác minh riêng.') : (lang === 'en' ? 'Legacy Cloud ledger preserved; switch requires verification.' : 'Giữ nguyên sổ Cloud cũ; chuyển chế độ cần xác minh.') }),
+      ...(modeInfo?.supported ? [el('div', { class:'nexo-acct-actions' }, [
+        el('button', {class:'btn',type:'button',disabled:demoPanelBusy||!authState.authenticated||authState.authExpired48h||modeInfo.busy||(modeInfo.initialized&&modeInfo.activeMode==='paper'),text:'Paper',onclick:()=>changeMode('paper')}),
+        el('button', {class:'btn',type:'button',disabled:demoPanelBusy||!authState.authenticated||authState.authExpired48h||modeInfo.busy||(modeInfo.initialized&&modeInfo.activeMode==='bitget-demo'),text:'Bitget Demo',onclick:()=>changeMode('bitget-demo')})
+      ])] : []),
+      ...(modeMessage ? [el('span',{class:'bad',text:modeMessage})] : []),
     ]));
     if (demoOverview) {
       const labels = lang === 'en'
