@@ -122,6 +122,9 @@
   let exchangeInfo = { mode: 'paper', configured: true, apiVersion: 'paper', accountType: 'PAPER', connected: false, paperOnly: true, liveTradingEnabled: false };
   let lastDiag = null;
   let demoOverview = null;
+  let demoOverviewAt = 0;
+  let overviewPending = null;
+  const OVERVIEW_MAX_AGE = 120_000;
   let exchangeChecked = false;
   let lastRecon = null;
   let lastRisk = null;
@@ -314,15 +317,55 @@
     );
   }
 
+  // Read-only preflight: never treat the Neon balance as funds on Bitget.
+  function getEntryBlock(symbol) {
+    const en = lang === 'en';
+    if (!exchangeChecked) return en ? 'Checking execution mode.' : 'Đang xác minh chế độ giao dịch.';
+    if (exchangeInfo.mode !== 'bitget-demo') return exchangeInfo.mode === 'paper' ? '' : (en ? 'Execution mode unavailable.' : 'Chế độ giao dịch không khả dụng.');
+    if (!demoOverview || Date.now() - demoOverviewAt > OVERVIEW_MAX_AGE || !demoOverview.authenticated || demoOverview.activeMode !== 'bitget-demo') {
+      return en ? 'Demo verification required. Refresh the account check.' : 'Cần xác minh Bitget Demo. Hãy kiểm tra lại tài khoản.';
+    }
+    const item = demoOverview.symbols?.find(x => x.symbol === symbol);
+    if (item?.status !== 'supported') {
+      return item?.status === 'unsupported' || item?.status === 'not_trading'
+        ? (en ? `Bitget Demo does not support ${symbol} for trading.` : `Bitget Demo không hỗ trợ giao dịch ${symbol}.`)
+        : (en ? `Demo contract ${symbol} is not verified.` : `Chưa xác minh hợp đồng Demo ${symbol}.`);
+    }
+    if (demoOverview.balanceStatus !== 'available' || !Number.isFinite(Number(demoOverview.balance?.available)) || Number(demoOverview.balance?.available) <= 0) {
+      return en ? 'No verified available Demo USDT. Cloud balance cannot fund Demo orders.' : 'Chưa có USDT Demo khả dụng được xác minh. Số dư Cloud không dùng để đặt lệnh Bitget Demo.';
+    }
+    return '';
+  }
+
+  async function fetchDemoOverview(force = false) {
+    if (!authState.authenticated) return;
+    if (overviewPending) return overviewPending;
+    if (!force && demoOverviewAt && Date.now() - demoOverviewAt < 60_000) return;
+    const sessionId = authState.sessionId;
+    const promise = (async () => {
+      const r = await authedApi('/api/bot?action=demo-overview', { cache: 'no-store' }).catch(() => ({ok:false}));
+      if (authState.authenticated && sessionId === authState.sessionId) {
+        demoOverview = r.ok && r.data && typeof r.data === 'object' ? r.data : null;
+        demoOverviewAt = Date.now();
+        renderExchangeStatus();
+        window.dispatchEvent(new Event('nexo-demo-preflight'));
+      }
+    })();
+    overviewPending = promise;
+    try { await promise; } finally { if (overviewPending === promise) overviewPending = null; }
+  }
+
   async function refreshStatus() {
     try {
       const res = await fetch('/api/auth?action=status', { credentials: 'include', cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
+        if (authState.sessionId !== (data.sessionId || null)) { demoOverview = null; demoOverviewAt = 0; }
         authState = {
           checked: true,
           authenticated: Boolean(data.authenticated),
           authExpired48h: Boolean(data.authExpired48h),
+          sessionId: data.sessionId || null,
         };
       }
     } catch {}
@@ -333,9 +376,11 @@
         if (exData?.exchange) { exchangeInfo = exData.exchange; exchangeChecked = true; }
       }
     } catch {}
-    if (!authState.authenticated) { demoOverview = null; lastDiag = null; lastRecon = null; }
+    if (!authState.authenticated) { demoOverview = null; demoOverviewAt = 0; lastDiag = null; lastRecon = null; }
     renderAuthGate();
     renderExchangeStatus();
+    window.dispatchEvent(new Event('nexo-demo-preflight'));
+    if (authState.authenticated && exchangeInfo.mode === 'bitget-demo') await fetchDemoOverview();
   }
 
   async function authedApi(url, opts = {}) {
@@ -366,8 +411,7 @@
     renderAccountDashboard();
     try {
       if (kind === 'overview') {
-        const r = await authedApi('/api/bot?action=demo-overview', { cache: 'no-store' });
-        demoOverview = r.data && typeof r.data === 'object' ? r.data : { ok: false };
+        await fetchDemoOverview(true);
       } else if (kind === 'diag') {
         const r = await authedApi('/api/bot?action=bitget-diagnostics', { cache: 'no-store' });
         lastDiag = r.data && typeof r.data === 'object' ? { ...r.data, httpStatus: r.status } : { ok: false, error: 'INVALID_RESPONSE', httpStatus: r.status };
@@ -409,7 +453,7 @@
     const paper = window.NexoCloud?.getPaperSummary?.() || null;
     const isDemoMode = exchangeInfo.mode === 'bitget-demo';
     const demoBal = demoOverview ? demoOverview.balance : (lastDiag?.mode === 'bitget-demo' ? lastDiag.checks?.balance?.data : null) || lastRecon?.exchangeBalance || null;
-    const canDemoTest = isDemoMode && authState.authenticated && !authState.authExpired48h && (!demoOverview || demoOverview.balanceStatus === 'available');
+    const canDemoTest = isDemoMode && authState.authenticated && !authState.authExpired48h && !getEntryBlock('BTCUSDT');
     const pickMsg = (obj) => (lang === 'en' ? obj?.messageEn || obj?.messageVi || obj?.message : obj?.messageVi || obj?.messageEn || obj?.message) || '';
 
     const cards = el('div', { class: 'nexo-acct-grid' }, [
@@ -789,6 +833,10 @@
   window.NexoTerminalUI = {
     applyTheme,
     applyLang,
+    getEntryBlock,
+    getExecutionMode: () => exchangeChecked ? exchangeInfo.mode : null,
+    getDemoPreflight: () => demoOverview && Date.now() - demoOverviewAt <= OVERVIEW_MAX_AGE ? demoOverview : null,
+    refreshDemoPreflight: () => fetchDemoOverview(true),
     refreshStatus,
     runStrategyLabOnLoadedBars,
     requestDailyReport,
