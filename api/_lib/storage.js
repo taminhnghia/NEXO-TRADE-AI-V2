@@ -28,7 +28,37 @@ function defaultLocalStore(now = Date.now(), runtimeMode = 'SERVER_IN_PROCESS') 
       updatedAt: now,
     },
     botLock: defaultBotLock(now, runtimeMode),
+    executionOrders: {},
+    rateLimits: {},
     logs: [],
+  };
+}
+
+function mapExecutionOrderRow(r) {
+  if (!r) return null;
+  return {
+    clientOid: r.client_oid,
+    ownerId: r.owner_id,
+    executionMode: r.execution_mode,
+    source: r.source,
+    action: r.action,
+    symbol: r.symbol,
+    side: r.side,
+    orderType: r.order_type,
+    qty: Number(r.qty),
+    price: r.price !== null && r.price !== undefined ? Number(r.price) : null,
+    reduceOnly: Boolean(r.reduce_only),
+    status: r.status,
+    exchangeOrderId: r.exchange_order_id ?? null,
+    filledQty: Number(r.filled_qty || 0),
+    avgPrice: r.avg_price !== null && r.avg_price !== undefined ? Number(r.avg_price) : null,
+    fee: Number(r.fee || 0),
+    responseJson: r.response_json ?? null,
+    errorCode: r.error_code ?? null,
+    errorMessage: r.error_message ?? null,
+    recoveryAttempts: Number(r.recovery_attempts || 0),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
   };
 }
 
@@ -187,6 +217,14 @@ export function createStorage(options = {}) {
                 runtimeMode,
               }
             : base.botLock,
+          executionOrders:
+            parsed.executionOrders && typeof parsed.executionOrders === 'object' && !Array.isArray(parsed.executionOrders)
+              ? parsed.executionOrders
+              : {},
+          rateLimits:
+            parsed.rateLimits && typeof parsed.rateLimits === 'object' && !Array.isArray(parsed.rateLimits)
+              ? parsed.rateLimits
+              : {},
           logs: Array.isArray(parsed.logs) ? parsed.logs.slice(0, 200) : [],
         };
         // Safety: on reboot, clear any orphaned execution lease and flag stale if expired.
@@ -1388,6 +1426,347 @@ export function createStorage(options = {}) {
     return memory.logs.slice(0, safeLimit);
   }
 
+  // ---------- V6.0.1: Durable Execution Order Ledger & Idempotency ----------
+  async function reserveExecutionOrder(input = {}) {
+    await init();
+    assertDatabaseAvailable();
+    const now = Number.isFinite(Number(input.now)) ? Number(input.now) : Date.now();
+    const clientOid = String(input.clientOid || '').trim().slice(0, 64);
+    if (!clientOid) {
+      return { ok: false, duplicate: false, error: 'MISSING_CLIENT_OID', message: 'Thiếu clientOid để chống lệnh trùng.' };
+    }
+    const mode = input.executionMode === 'bitget-demo' ? 'bitget-demo' : 'paper';
+    const source = ['Bot', 'Thủ công', 'Hedge'].includes(input.source) ? input.source : 'Thủ công';
+    const action = ['ENTRY', 'EXIT', 'LIMIT_EXIT', 'CANCEL'].includes(input.action) ? input.action : 'ENTRY';
+    const symbol = String(input.symbol || 'ZECUSDT').toUpperCase().slice(0, 20);
+    const side = String(input.side || 'buy').toLowerCase() === 'sell' ? 'sell' : 'buy';
+    const orderType = String(input.orderType || 'market').toLowerCase() === 'limit' ? 'limit' : 'market';
+    const qty = Number(input.qty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return { ok: false, duplicate: false, error: 'INVALID_QTY', message: 'Khối lượng lệnh không hợp lệ.' };
+    }
+    const price = input.price != null && Number.isFinite(Number(input.price)) ? Number(input.price) : null;
+    const reduceOnly = Boolean(input.reduceOnly);
+
+    const record = {
+      clientOid,
+      ownerId: DEFAULT_OWNER_ID,
+      executionMode: mode,
+      source,
+      action,
+      symbol,
+      side,
+      orderType,
+      qty,
+      price,
+      reduceOnly,
+      status: 'PENDING',
+      exchangeOrderId: null,
+      filledQty: 0,
+      avgPrice: null,
+      fee: 0,
+      responseJson: null,
+      errorCode: null,
+      errorMessage: null,
+      recoveryAttempts: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (sql) {
+      const [, inserted] = await sql.transaction([
+        sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+        sql`INSERT INTO nexo.execution_orders (
+              client_oid, owner_id, execution_mode, source, action, symbol, side, order_type,
+              qty, price, reduce_only, status, exchange_order_id, filled_qty, avg_price, fee,
+              response_json, error_code, error_message, recovery_attempts, created_at, updated_at
+            ) VALUES (
+              ${record.clientOid}, ${record.ownerId}, ${record.executionMode}, ${record.source},
+              ${record.action}, ${record.symbol}, ${record.side}, ${record.orderType},
+              ${record.qty}, ${record.price}, ${record.reduceOnly}, 'PENDING', NULL, 0, NULL, 0,
+              NULL, NULL, NULL, 0, ${record.createdAt}, ${record.updatedAt}
+            )
+            ON CONFLICT (client_oid) DO NOTHING
+            RETURNING *`,
+      ]);
+      if (inserted.length) {
+        return { ok: true, duplicate: false, order: mapExecutionOrderRow(inserted[0]) };
+      }
+      const existing = await getExecutionOrder(clientOid);
+      return { ok: false, duplicate: true, order: existing };
+    }
+
+    return withMutex(async () => {
+      if (!memory.executionOrders || typeof memory.executionOrders !== 'object') {
+        memory.executionOrders = {};
+      }
+      const existing = memory.executionOrders[clientOid];
+      if (existing) {
+        return { ok: false, duplicate: true, order: structuredClone(existing) };
+      }
+      memory.executionOrders[clientOid] = record;
+      // Keep local preview store bounded while never evicting active/unknown orders.
+      const keys = Object.keys(memory.executionOrders);
+      if (keys.length > 1000) {
+        const removable = keys
+          .map((k) => memory.executionOrders[k])
+          .filter((o) => o && !['PENDING', 'SUBMITTED', 'UNKNOWN', 'OPEN'].includes(o.status))
+          .sort((a, b) => a.updatedAt - b.updatedAt);
+        for (let i = 0; i < Math.min(200, removable.length); i++) {
+          delete memory.executionOrders[removable[i].clientOid];
+        }
+      }
+      persistLocal();
+      return { ok: true, duplicate: false, order: structuredClone(record) };
+    });
+  }
+
+  async function updateExecutionOrder(clientOid, patch = {}) {
+    await init();
+    assertDatabaseAvailable();
+    const cid = String(clientOid || '').trim().slice(0, 64);
+    if (!cid) return null;
+    const now = Number.isFinite(Number(patch.updatedAt)) ? Number(patch.updatedAt) : Date.now();
+    const allowedStatuses = ['PENDING', 'SUBMITTED', 'OPEN', 'PARTIAL', 'FILLED', 'CANCELLED', 'REJECTED', 'UNKNOWN'];
+    const status = patch.status && allowedStatuses.includes(patch.status) ? patch.status : null;
+    const exchangeOrderId = patch.exchangeOrderId !== undefined ? (patch.exchangeOrderId ? String(patch.exchangeOrderId).slice(0, 80) : null) : undefined;
+    const filledQty = patch.filledQty !== undefined && Number.isFinite(Number(patch.filledQty)) ? Math.max(0, Number(patch.filledQty)) : undefined;
+    const avgPrice = patch.avgPrice !== undefined ? (patch.avgPrice != null && Number.isFinite(Number(patch.avgPrice)) ? Number(patch.avgPrice) : null) : undefined;
+    const fee = patch.fee !== undefined && Number.isFinite(Number(patch.fee)) ? Number(patch.fee) : undefined;
+    const errorCode = patch.errorCode !== undefined ? (patch.errorCode ? String(patch.errorCode).slice(0, 64) : null) : undefined;
+    const errorMessage = patch.errorMessage !== undefined ? (patch.errorMessage ? String(patch.errorMessage).slice(0, 400) : null) : undefined;
+    const incRecovery = patch.incrementRecoveryAttempts === true;
+    const responseJson = patch.responseJson !== undefined ? patch.responseJson : undefined;
+
+    if (sql) {
+      const current = await getExecutionOrder(cid);
+      if (!current) return null;
+      const next = {
+        status: status || current.status,
+        exchangeOrderId: exchangeOrderId !== undefined ? exchangeOrderId : current.exchangeOrderId,
+        filledQty: filledQty !== undefined ? filledQty : current.filledQty,
+        avgPrice: avgPrice !== undefined ? avgPrice : current.avgPrice,
+        fee: fee !== undefined ? fee : current.fee,
+        errorCode: errorCode !== undefined ? errorCode : current.errorCode,
+        errorMessage: errorMessage !== undefined ? errorMessage : current.errorMessage,
+        responseJson: responseJson !== undefined ? responseJson : current.responseJson,
+        recoveryAttempts: current.recoveryAttempts + (incRecovery ? 1 : 0),
+        updatedAt: now,
+      };
+      const [, rows] = await sql.transaction([
+        sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+        sql`UPDATE nexo.execution_orders
+            SET status = ${next.status},
+                exchange_order_id = ${next.exchangeOrderId},
+                filled_qty = ${next.filledQty},
+                avg_price = ${next.avgPrice},
+                fee = ${next.fee},
+                error_code = ${next.errorCode},
+                error_message = ${next.errorMessage},
+                response_json = ${next.responseJson !== null && next.responseJson !== undefined ? JSON.stringify(next.responseJson) : null}::jsonb,
+                recovery_attempts = ${next.recoveryAttempts},
+                updated_at = ${next.updatedAt}
+            WHERE client_oid = ${cid} AND owner_id = ${DEFAULT_OWNER_ID}
+            RETURNING *`,
+      ]);
+      return rows.length ? mapExecutionOrderRow(rows[0]) : null;
+    }
+
+    return withMutex(async () => {
+      if (!memory.executionOrders || !memory.executionOrders[cid]) return null;
+      const cur = memory.executionOrders[cid];
+      const next = {
+        ...cur,
+        ...(status ? { status } : {}),
+        ...(exchangeOrderId !== undefined ? { exchangeOrderId } : {}),
+        ...(filledQty !== undefined ? { filledQty } : {}),
+        ...(avgPrice !== undefined ? { avgPrice } : {}),
+        ...(fee !== undefined ? { fee } : {}),
+        ...(errorCode !== undefined ? { errorCode } : {}),
+        ...(errorMessage !== undefined ? { errorMessage } : {}),
+        ...(responseJson !== undefined ? { responseJson } : {}),
+        recoveryAttempts: Number(cur.recoveryAttempts || 0) + (incRecovery ? 1 : 0),
+        updatedAt: now,
+      };
+      memory.executionOrders[cid] = next;
+      persistLocal();
+      return structuredClone(next);
+    });
+  }
+
+  async function getExecutionOrder(clientOid) {
+    await init();
+    assertDatabaseAvailable();
+    const cid = String(clientOid || '').trim().slice(0, 64);
+    if (!cid) return null;
+    if (sql) {
+      const [, rows] = await sql.transaction([
+        sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+        sql`SELECT * FROM nexo.execution_orders
+            WHERE client_oid = ${cid} AND owner_id = ${DEFAULT_OWNER_ID} LIMIT 1`,
+      ]);
+      return rows.length ? mapExecutionOrderRow(rows[0]) : null;
+    }
+    const found = memory.executionOrders?.[cid];
+    return found ? structuredClone(found) : null;
+  }
+
+  async function listExecutionOrders({ statuses = null, mode = null, limit = 50 } = {}) {
+    await init();
+    assertDatabaseAvailable();
+    const safeLimit = Math.min(200, Math.max(1, Number(limit) || 50));
+    const statusList = Array.isArray(statuses) && statuses.length > 0
+      ? statuses.map((s) => String(s).toUpperCase())
+      : null;
+    const modeFilter = mode && ['paper', 'bitget-demo'].includes(mode) ? mode : null;
+
+    if (sql) {
+      const [, rows] = await sql.transaction([
+        sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+        statusList && modeFilter
+          ? sql`SELECT * FROM nexo.execution_orders
+                WHERE owner_id = ${DEFAULT_OWNER_ID}
+                  AND status = ANY(${statusList})
+                  AND execution_mode = ${modeFilter}
+                ORDER BY updated_at DESC LIMIT ${safeLimit}`
+          : statusList
+            ? sql`SELECT * FROM nexo.execution_orders
+                  WHERE owner_id = ${DEFAULT_OWNER_ID}
+                    AND status = ANY(${statusList})
+                  ORDER BY updated_at DESC LIMIT ${safeLimit}`
+            : modeFilter
+              ? sql`SELECT * FROM nexo.execution_orders
+                    WHERE owner_id = ${DEFAULT_OWNER_ID}
+                      AND execution_mode = ${modeFilter}
+                    ORDER BY updated_at DESC LIMIT ${safeLimit}`
+              : sql`SELECT * FROM nexo.execution_orders
+                    WHERE owner_id = ${DEFAULT_OWNER_ID}
+                    ORDER BY updated_at DESC LIMIT ${safeLimit}`,
+      ]);
+      return rows.map(mapExecutionOrderRow);
+    }
+
+    return Object.values(memory.executionOrders || {})
+      .filter((o) => {
+        if (statusList && !statusList.includes(o.status)) return false;
+        if (modeFilter && o.executionMode !== modeFilter) return false;
+        return true;
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, safeLimit)
+      .map((o) => structuredClone(o));
+  }
+
+  async function listUnknownOrders({ mode = null, limit = 50 } = {}) {
+    return listExecutionOrders({ statuses: ['PENDING', 'SUBMITTED', 'UNKNOWN'], mode, limit });
+  }
+
+  // ---------- V6.0.1: Distributed Auth Rate Limiting (Neon-backed) ----------
+  async function consumeRateLimit({ key, max = 10, windowMs = 60_000, now = Date.now() } = {}) {
+    await init();
+    assertDatabaseAvailable();
+    const safeKey = String(key || 'global').slice(0, 160);
+    const safeMax = Math.max(1, Math.floor(Number(max) || 10));
+    const safeWindow = Math.max(1000, Math.floor(Number(windowMs) || 60_000));
+    const safeNow = Number.isFinite(Number(now)) ? Math.floor(Number(now)) : Date.now();
+    const cutoff = safeNow - safeWindow;
+
+    if (sql) {
+      const [, updated, fetched] = await sql.transaction([
+        sql`INSERT INTO nexo.auth_rate_limits (bucket_key, hits_json, window_ms, max_hits, updated_at)
+            VALUES (${safeKey}, '[]'::jsonb, ${safeWindow}, ${safeMax}, ${safeNow})
+            ON CONFLICT (bucket_key) DO NOTHING`,
+        sql`UPDATE nexo.auth_rate_limits
+            SET hits_json = COALESCE((
+                  SELECT jsonb_agg(v ORDER BY v)
+                  FROM jsonb_array_elements_text(hits_json) AS t(v_txt)
+                  CROSS JOIN LATERAL (SELECT v_txt::bigint AS v) s
+                  WHERE v > ${cutoff}
+                ), '[]'::jsonb) || to_jsonb(${safeNow}::bigint),
+                window_ms = ${safeWindow},
+                max_hits = ${safeMax},
+                updated_at = ${safeNow}
+            WHERE bucket_key = ${safeKey}
+              AND (
+                SELECT count(*)
+                FROM jsonb_array_elements_text(hits_json) AS t(v_txt)
+                WHERE v_txt::bigint > ${cutoff}
+              ) < ${safeMax}
+            RETURNING hits_json`,
+        sql`SELECT hits_json FROM nexo.auth_rate_limits WHERE bucket_key = ${safeKey} LIMIT 1`,
+      ]);
+      if (updated && updated.length) {
+        const hits = Array.isArray(updated[0].hits_json) ? updated[0].hits_json : [];
+        return {
+          ok: true,
+          remaining: Math.max(0, safeMax - hits.length),
+          limit: safeMax,
+          retryAfterMs: 0,
+          retryAfterSec: 0,
+          distributed: true,
+        };
+      }
+      const rawHits = fetched && fetched.length && Array.isArray(fetched[0].hits_json)
+        ? fetched[0].hits_json.map(Number).filter((ts) => Number.isFinite(ts) && ts > cutoff).sort((a, b) => a - b)
+        : [];
+      const oldest = rawHits.length ? rawHits[0] : safeNow;
+      const retryAfterMs = Math.max(1000, oldest + safeWindow - safeNow);
+      return {
+        ok: false,
+        remaining: 0,
+        limit: safeMax,
+        retryAfterMs,
+        retryAfterSec: Math.ceil(retryAfterMs / 1000),
+        distributed: true,
+      };
+    }
+
+    return withMutex(async () => {
+      if (!memory.rateLimits || typeof memory.rateLimits !== 'object') {
+        memory.rateLimits = {};
+      }
+      const existing = memory.rateLimits[safeKey];
+      const kept = Array.isArray(existing?.hits)
+        ? existing.hits.map(Number).filter((ts) => Number.isFinite(ts) && ts > cutoff).sort((a, b) => a - b)
+        : [];
+      if (kept.length >= safeMax) {
+        const oldest = kept[0];
+        const retryAfterMs = Math.max(1000, oldest + safeWindow - safeNow);
+        memory.rateLimits[safeKey] = { hits: kept, windowMs: safeWindow, maxHits: safeMax, updatedAt: safeNow };
+        persistLocal();
+        return {
+          ok: false,
+          remaining: 0,
+          limit: safeMax,
+          retryAfterMs,
+          retryAfterSec: Math.ceil(retryAfterMs / 1000),
+          distributed: !inMemory,
+        };
+      }
+      kept.push(safeNow);
+      memory.rateLimits[safeKey] = { hits: kept, windowMs: safeWindow, maxHits: safeMax, updatedAt: safeNow };
+      // Prune stale buckets if map grows large.
+      const rKeys = Object.keys(memory.rateLimits);
+      if (rKeys.length > 2000) {
+        for (const rk of rKeys) {
+          const item = memory.rateLimits[rk];
+          if (!item || safeNow - Number(item.updatedAt || 0) > Math.max(safeWindow, Number(item.windowMs || 0)) * 2) {
+            delete memory.rateLimits[rk];
+          }
+        }
+      }
+      persistLocal();
+      return {
+        ok: true,
+        remaining: Math.max(0, safeMax - kept.length),
+        limit: safeMax,
+        retryAfterMs: 0,
+        retryAfterSec: 0,
+        distributed: !inMemory,
+      };
+    });
+  }
+
   return {
     init,
     getInfo,
@@ -1408,6 +1787,12 @@ export function createStorage(options = {}) {
     acquireExecutionLock,
     releaseExecutionLock,
     commitBotTickAtomic,
+    reserveExecutionOrder,
+    updateExecutionOrder,
+    getExecutionOrder,
+    listExecutionOrders,
+    listUnknownOrders,
+    consumeRateLimit,
     appendLog,
     listLogs,
   };

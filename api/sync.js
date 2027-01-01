@@ -8,12 +8,19 @@ import {
   computeBotExecutionHealth,
 } from './_lib/constants.js';
 import { buildDailyReport } from './_lib/dailyReport.js';
+import { createExecutionRouter } from './_lib/execution.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { getRuntime } from './_lib/runtime.js';
 
 export function createSyncHandler(deps = {}) {
   return async function handler(req, res) {
-    const { storage } = deps.storage ? deps : getRuntime();
+    const runtime = deps.storage ? deps : getRuntime();
+    const { storage } = runtime;
+    const executionRouter =
+      deps.executionRouter ||
+      runtime.executionRouter ||
+      createExecutionRouter({ mode: 'paper', storage, nowFn: deps.now || Date.now });
+    const isDemoExecution = executionRouter.mode === 'bitget-demo';
     const action = req._nexoAction || getAction(req, 'state');
     const body = await readJsonBody(req);
     const now = deps.now ? deps.now() : Date.now();
@@ -414,12 +421,52 @@ export function createSyncHandler(deps = {}) {
 
         const nextState = structuredClone(ws.state);
         const pctLabel = Math.round((Math.min(requestedQty, pos.qty) / pos.qty) * 100);
+        let fillPrice = execPrice;
+        let fillQty = requestedQty;
+        let execMeta = null;
+        if (isDemoExecution && pos.execution?.mode !== 'paper') {
+          const exitCid = (closeId || `nmc_${source === 'Bot' ? 'B' : 'M'}_${ws.revision}_${pos.id}_${Math.round(requestedQty * 1e5)}`).slice(0, 64);
+          const execRes = await executionRouter.executeExit({
+            symbol: ws.state.pair,
+            side: pos.side,
+            qty: requestedQty,
+            orderType: 'market',
+            clientOid: exitCid,
+            source,
+            now,
+          });
+          if (!execRes.ok) {
+            return sendJson(res, execRes.status || (execRes.unknownOrder ? 504 : 502), {
+              ok: false,
+              error: execRes.unknownOrder ? 'ORDER_UNKNOWN_RECOVERY_REQUIRED' : (execRes.error || 'EXIT_FAILED'),
+              message: execRes.message || 'Đóng vị thế trên Bitget Demo thất bại — giữ nguyên vị thế bảo vệ.',
+              unknownOrder: Boolean(execRes.unknownOrder),
+              requiresRecovery: true,
+              reduceOnly: true,
+              clientOid: exitCid,
+              serverNow: now,
+            });
+          }
+          if (Number.isFinite(Number(execRes.avgPrice)) && Number(execRes.avgPrice) > 0) {
+            fillPrice = Number(execRes.avgPrice);
+          }
+          if (Number.isFinite(Number(execRes.filledQty)) && Number(execRes.filledQty) > 0) {
+            fillQty = Math.min(Number(execRes.filledQty), pos.qty);
+          }
+          execMeta = {
+            mode: execRes.mode,
+            orderId: execRes.orderId || null,
+            clientOid: execRes.clientOid || exitCid,
+            status: execRes.status || 'FILLED',
+            recovered: Boolean(execRes.recovered),
+          };
+        }
         const result = applyReduceOnlyClose(
           nextState,
           source,
-          requestedQty,
-          execPrice,
-          body.reason || `Đóng ${pctLabel}% (${hasCustomQty ? 'khối lượng tùy chỉnh' : 'theo tỷ lệ'} · Reduce-Only)`
+          fillQty,
+          fillPrice,
+          body.reason || `Đóng ${pctLabel}% (${hasCustomQty ? 'khối lượng tùy chỉnh' : 'theo tỷ lệ'} · Reduce-Only${execMeta ? ' · Demo' : ''})`
         );
         if (!result) {
           return sendJson(res, 400, { ok: false, error: 'CLOSE_FAILED', message: 'Không thể khớp khối lượng đóng.' });
@@ -434,13 +481,15 @@ export function createSyncHandler(deps = {}) {
         await storage.appendLog(
           'CHART_TRADE',
           `${result.event} (${source})`,
-          `${pctLabel}% @ ${execPrice.toFixed(4)} · P/L ${result.realizedPnl.toFixed(2)} · Phí ${result.fee.toFixed(2)}`,
+          `${pctLabel}% @ ${fillPrice.toFixed(4)} · P/L ${result.realizedPnl.toFixed(2)} · Phí ${result.fee.toFixed(2)}${execMeta?.orderId ? ` · Demo ${execMeta.orderId}` : ''}`,
           result.realizedPnl >= 0 ? 'good' : 'bad',
           now
         );
         return sendJson(res, 200, {
           ok: true,
           reduceOnly: true,
+          executionMode: executionRouter.mode,
+          ...(execMeta ? { execution: execMeta } : {}),
           workspace: saved.workspace,
           ...result,
           serverNow: now,
@@ -493,9 +542,43 @@ export function createSyncHandler(deps = {}) {
         const orderId = typeof body.id === 'string' && body.id.trim()
           ? body.id.trim().slice(0, 64)
           : `lclose_${now}_${Math.random().toString(36).slice(2, 8)}`;
+        let exchangeOrderId = null;
+        let execClientOid = null;
+        let execMode = 'paper';
+        if (isDemoExecution && pos.execution?.mode !== 'paper') {
+          execClientOid = (closeId || orderId).slice(0, 64);
+          const execRes = await executionRouter.executeExit({
+            symbol: ws.state.pair,
+            side: pos.side,
+            qty: orderQty,
+            orderType: 'limit',
+            price: limitPrice,
+            clientOid: execClientOid,
+            source,
+            now,
+          });
+          if (!execRes.ok) {
+            return sendJson(res, execRes.status || (execRes.unknownOrder ? 504 : 502), {
+              ok: false,
+              error: execRes.unknownOrder ? 'ORDER_UNKNOWN_RECOVERY_REQUIRED' : (execRes.error || 'LIMIT_CLOSE_FAILED'),
+              message: execRes.message || 'Đặt lệnh Limit đóng trên Bitget Demo thất bại.',
+              unknownOrder: Boolean(execRes.unknownOrder),
+              requiresRecovery: true,
+              reduceOnly: true,
+              clientOid: execClientOid,
+              serverNow: now,
+            });
+          }
+          exchangeOrderId = execRes.orderId || null;
+          execClientOid = execRes.clientOid || execClientOid;
+          execMode = 'bitget-demo';
+        }
         const order = {
           id: orderId,
           ...(closeId ? { closeId } : {}),
+          ...(execClientOid ? { clientOid: execClientOid } : {}),
+          ...(exchangeOrderId ? { exchangeOrderId } : {}),
+          executionMode: execMode,
           source,
           side: pos.side,
           qty: orderQty,
@@ -510,8 +593,8 @@ export function createSyncHandler(deps = {}) {
         const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
         const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
         if (!saved.ok) return sendJson(res, saved.status || 409, saved);
-        await storage.appendLog('CHART_TRADE', `LIMIT CLOSE (${source})`, `Reduce-Only ${orderQty.toFixed(6)} @ ${limitPrice.toFixed(4)}`, 'info', now);
-        return sendJson(res, 200, { ok: true, reduceOnly: true, order, workspace: saved.workspace, serverNow: now });
+        await storage.appendLog('CHART_TRADE', `LIMIT CLOSE (${source})`, `Reduce-Only ${orderQty.toFixed(6)} @ ${limitPrice.toFixed(4)}${exchangeOrderId ? ` · Demo ${exchangeOrderId}` : ''}`, 'info', now);
+        return sendJson(res, 200, { ok: true, reduceOnly: true, executionMode: execMode, order, workspace: saved.workspace, serverNow: now });
       }
 
       // POST /api/sync?action=cancel-limit-close — Cancel a pending Reduce-Only Limit Close order
@@ -525,11 +608,27 @@ export function createSyncHandler(deps = {}) {
         const ws = await storage.getWorkspace();
         const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
         const nextState = structuredClone(ws.state);
-        const before = Array.isArray(nextState.pendingCloseOrders) ? nextState.pendingCloseOrders.length : 0;
-        nextState.pendingCloseOrders = (nextState.pendingCloseOrders || []).filter((o) => o.id !== id);
-        if (nextState.pendingCloseOrders.length === before) {
+        const target = (nextState.pendingCloseOrders || []).find((o) => o.id === id);
+        if (!target) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND', message: 'Không tìm thấy lệnh Limit chờ đóng.' });
         }
+        if (isDemoExecution && target.executionMode === 'bitget-demo' && (target.exchangeOrderId || target.clientOid)) {
+          const cancelRes = await executionRouter.cancelOrder({
+            symbol: ws.state.pair,
+            orderId: target.exchangeOrderId || null,
+            clientOid: target.clientOid || null,
+            now,
+          });
+          if (!cancelRes.ok) {
+            return sendJson(res, cancelRes.status || 502, {
+              ok: false,
+              error: cancelRes.error || 'CANCEL_FAILED',
+              message: cancelRes.message || 'Không hủy được lệnh Limit trên Bitget Demo.',
+              serverNow: now,
+            });
+          }
+        }
+        nextState.pendingCloseOrders = (nextState.pendingCloseOrders || []).filter((o) => o.id !== id);
         const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
         if (!saved.ok) return sendJson(res, saved.status || 409, saved);
         return sendJson(res, 200, { ok: true, cancelledId: id, workspace: saved.workspace, serverNow: now });
@@ -596,15 +695,47 @@ export function createSyncHandler(deps = {}) {
           });
         }
         const results = [];
+        const failed = [];
         let totalRealizedPnl = 0;
         let totalFee = 0;
         let totalReleasedMargin = 0;
         for (const item of matched) {
+          const targetPos = nextState.positions?.[item.source];
+          let fillPrice = item.execPrice;
+          let fillQty = item.qty;
+          if (isDemoExecution && targetPos && targetPos.execution?.mode !== 'paper') {
+            const batchCid = `${closeId || `nbc_${ws.revision}`}_${item.source === 'Bot' ? 'B' : item.source === 'Hedge' ? 'H' : 'M'}`.slice(0, 64);
+            const execRes = await executionRouter.executeExit({
+              symbol: ws.state.pair,
+              side: targetPos.side,
+              qty: item.qty,
+              orderType: 'market',
+              clientOid: batchCid,
+              source: item.source,
+              now,
+            });
+            if (!execRes.ok) {
+              failed.push({
+                source: item.source,
+                clientOid: batchCid,
+                error: execRes.error || 'EXIT_FAILED',
+                message: execRes.message || 'Đóng thất bại trên Bitget Demo.',
+                unknownOrder: Boolean(execRes.unknownOrder),
+              });
+              continue;
+            }
+            if (Number.isFinite(Number(execRes.avgPrice)) && Number(execRes.avgPrice) > 0) {
+              fillPrice = Number(execRes.avgPrice);
+            }
+            if (Number.isFinite(Number(execRes.filledQty)) && Number(execRes.filledQty) > 0) {
+              fillQty = Math.min(Number(execRes.filledQty), targetPos.qty);
+            }
+          }
           const r = applyReduceOnlyClose(
             nextState,
             item.source,
-            item.qty,
-            item.execPrice,
+            fillQty,
+            fillPrice,
             body.reason || `Đóng theo nhóm ${group} (Reduce-Only)`
           );
           if (r) {
@@ -614,27 +745,53 @@ export function createSyncHandler(deps = {}) {
             totalReleasedMargin += r.releasedMargin;
           }
         }
-        recordCloseId(nextState, closeId);
+        if (failed.length === 0) {
+          recordCloseId(nextState, closeId);
+        }
         const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
-        const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
-        if (!saved.ok) return sendJson(res, saved.status || 409, saved);
+        let savedWorkspace = ws;
+        if (results.length > 0 || failed.length === 0) {
+          const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
+          if (!saved.ok) return sendJson(res, saved.status || 409, saved);
+          savedWorkspace = saved.workspace;
+        }
         await storage.appendLog(
           'CHART_TRADE',
           `BATCH CLOSE (${group})`,
-          `Đóng ${results.length} vị thế · P/L ${totalRealizedPnl.toFixed(2)} · Phí ${totalFee.toFixed(2)}`,
-          totalRealizedPnl >= 0 ? 'good' : 'bad',
+          `Đóng ${results.length} vị thế${failed.length ? ` · lỗi=${failed.length}` : ''} · P/L ${totalRealizedPnl.toFixed(2)} · Phí ${totalFee.toFixed(2)}`,
+          failed.length ? 'bad' : (totalRealizedPnl >= 0 ? 'good' : 'bad'),
           now
         );
+        if (failed.length > 0) {
+          const hasUnknown = failed.some((f) => f.unknownOrder);
+          return sendJson(res, hasUnknown ? 504 : 502, {
+            ok: false,
+            partial: results.length > 0,
+            requiresRecovery: true,
+            unknownOrder: hasUnknown,
+            reduceOnly: true,
+            group,
+            closedCount: results.length,
+            results,
+            failed,
+            totalRealizedPnl,
+            totalFee,
+            totalReleasedMargin,
+            workspace: savedWorkspace,
+            serverNow: now,
+          });
+        }
         return sendJson(res, 200, {
           ok: true,
           reduceOnly: true,
+          executionMode: executionRouter.mode,
           group,
           closedCount: results.length,
           results,
           totalRealizedPnl,
           totalFee,
           totalReleasedMargin,
-          workspace: saved.workspace,
+          workspace: savedWorkspace,
           serverNow: now,
         });
       }
@@ -663,6 +820,23 @@ export function createSyncHandler(deps = {}) {
           return sendJson(res, 409, { ok: false, error: 'CONFIG_MISMATCH', message: 'Cặp giao dịch hoặc ký quỹ không khớp Cloud.' });
         }
 
+        const incomingClientOid = typeof body.clientOid === 'string' && body.clientOid.trim()
+          ? body.clientOid.trim().slice(0, 64)
+          : '';
+        if (incomingClientOid && ws.state.positions['Thủ công']?.execution?.clientOid === incomingClientOid) {
+          return sendJson(res, 200, {
+            ok: true,
+            idempotent: true,
+            executionMode: executionRouter.mode,
+            execution: ws.state.positions['Thủ công'].execution,
+            workspace: ws,
+            position: ws.state.positions['Thủ công'],
+            paperOnly: PAPER_ONLY,
+            liveTradingEnabled: LIVE_TRADING_ENABLED,
+            serverNow: now,
+          });
+        }
+
         if (ws.state.positions['Thủ công']) {
           return sendJson(res, 409, { ok: false, error: 'POSITION_EXISTS', message: 'Đã có vị thế Thủ công đang mở.' });
         }
@@ -686,23 +860,125 @@ export function createSyncHandler(deps = {}) {
           return sendJson(res, 400, { ok: false, error: 'INSUFFICIENT_FREE_MARGIN', message: 'Vốn khả dụng không đủ ký quỹ và phí.' });
         }
         const nextState = structuredClone(ws.state);
+        const manualClientOid = (typeof body.clientOid === 'string' && body.clientOid.trim())
+          ? body.clientOid.trim().slice(0, 64)
+          : `nman_${now}_${ws.revision}_${side > 0 ? 'L' : 'S'}`.slice(0, 64);
+
+        let fillEntry = entry;
+        let fillQty = qty;
+        let executionMeta = { mode: executionRouter.mode, clientOid: manualClientOid, status: 'FILLED' };
+
+        if (isDemoExecution) {
+          // Block manual Demo entry if unresolved unknown orders exist for manual flow? Allow explicit clientOid idempotency check in router.
+          const execRes = await executionRouter.executeEntry({
+            symbol: ws.state.pair,
+            side,
+            orderType: body.orderType === 'limit' ? 'limit' : 'market',
+            qty,
+            price: entry,
+            stopLoss: sl,
+            takeProfit: tp,
+            marginMode: body.marginMode || nextState.marginMode || 'isolated',
+            clientOid: manualClientOid,
+            quoteTs: body.quoteTs != null ? Number(body.quoteTs) : null,
+            source: 'Thủ công',
+            now,
+          });
+          if (!execRes.ok) {
+            return sendJson(res, execRes.status || (execRes.unknownOrder ? 504 : 502), {
+              ok: false,
+              error: execRes.unknownOrder ? 'ORDER_UNKNOWN_RECOVERY_REQUIRED' : (execRes.error || 'EXCHANGE_ORDER_FAILED'),
+              message: execRes.message || 'Không gửi được lệnh lên Bitget Demo.',
+              unknownOrder: Boolean(execRes.unknownOrder),
+              requiresRecovery: Boolean(execRes.requiresRecovery),
+              idempotent: Boolean(execRes.idempotent),
+              clientOid: manualClientOid,
+              serverNow: now,
+            });
+          }
+          if (execRes.idempotent && ws.state.positions['Thủ công']?.execution?.clientOid === manualClientOid) {
+            return sendJson(res, 200, {
+              ok: true,
+              idempotent: true,
+              executionMode: executionRouter.mode,
+              execution: executionMeta,
+              workspace: ws,
+              position: ws.state.positions['Thủ công'],
+              paperOnly: PAPER_ONLY,
+              liveTradingEnabled: LIVE_TRADING_ENABLED,
+              serverNow: now,
+            });
+          }
+          if (Number.isFinite(Number(execRes.avgPrice)) && Number(execRes.avgPrice) > 0) {
+            fillEntry = Number(execRes.avgPrice);
+          }
+          if (Number.isFinite(Number(execRes.filledQty)) && Number(execRes.filledQty) > 0) {
+            fillQty = Number(execRes.filledQty);
+          }
+          executionMeta = {
+            mode: execRes.mode || 'bitget-demo',
+            ...(execRes.orderId ? { orderId: execRes.orderId } : {}),
+            clientOid: execRes.clientOid || manualClientOid,
+            status: execRes.status || 'FILLED',
+          };
+        } else if (typeof body.clientOid === 'string' && body.clientOid.trim()) {
+          // Paper mode optional durable idempotency check when clientOid is explicitly supplied.
+          const paperRes = await executionRouter.executeEntry({
+            symbol: ws.state.pair,
+            side,
+            orderType: body.orderType === 'limit' ? 'limit' : 'market',
+            qty,
+            price: entry,
+            stopLoss: sl,
+            takeProfit: tp,
+            marginMode: body.marginMode || nextState.marginMode || 'isolated',
+            clientOid: manualClientOid,
+            source: 'Thủ công',
+            now,
+          });
+          if (!paperRes.ok) {
+            return sendJson(res, paperRes.status || 409, {
+              ok: false,
+              error: paperRes.error,
+              message: paperRes.message,
+              idempotent: Boolean(paperRes.idempotent),
+              clientOid: manualClientOid,
+              serverNow: now,
+            });
+          }
+          if (paperRes.idempotent) {
+            return sendJson(res, 200, {
+              ok: true,
+              idempotent: true,
+              executionMode: 'paper',
+              workspace: ws,
+              position: ws.state.positions['Thủ công'],
+              paperOnly: PAPER_ONLY,
+              liveTradingEnabled: LIVE_TRADING_ENABLED,
+              serverNow: now,
+            });
+          }
+          executionMeta = { mode: 'paper', orderId: paperRes.orderId || undefined, clientOid: manualClientOid, status: 'FILLED' };
+        }
+
         const pos = {
           id: ++nextState.cycle,
           source: 'Thủ công',
           opened: now,
           side,
-          entry,
-          anchor: entry,
-          qty,
-          total: qty,
+          entry: fillEntry,
+          anchor: fillEntry,
+          qty: fillQty,
+          total: fillQty,
           margin,
           adds: 1,
           stage: 0,
           real: -fee,
-          best: entry,
+          best: fillEntry,
           stop: sl,
           stopType: 'HARD_STOP',
-          initialRiskPct: Math.abs(entry - sl) / entry,
+          initialRiskPct: Math.abs(fillEntry - sl) / fillEntry,
+          execution: executionMeta,
           peakROE: 0,
           reversed: false,
           lastCheckedBar: nextState.botMeta?.lastBar || 0,
@@ -728,17 +1004,46 @@ export function createSyncHandler(deps = {}) {
           marginMode: pos.cfg.mode,
           event: ev,
           side: side === 1 ? 'LONG' : 'SHORT',
-          price: entry,
-          qty,
+          price: fillEntry,
+          qty: fillQty,
           fee,
           pl: -fee,
-          reason: String(body.reason || 'Đặt lệnh giấy tương tác từ biểu đồ'),
+          reason: String(body.reason || (isDemoExecution ? `Đặt lệnh Bitget Demo (${executionMeta.orderId || manualClientOid})` : 'Đặt lệnh giấy tương tác từ biểu đồ')),
         });
         const expectedRevision = body.expectedRevision != null ? Number(body.expectedRevision) : ws.revision;
         const saved = await storage.saveWorkspace(nextState, { expectedRevision, now });
-        if (!saved.ok) return sendJson(res, saved.status || 409, saved);
-        await storage.appendLog('CHART_TRADE', `${ev} từ biểu đồ`, `${entry.toFixed(4)} · ${margin} USDT × ${lev}x · SL ${sl.toFixed(4)} / TP ${tp.toFixed(4)}`, 'good', now);
-        return sendJson(res, 200, { ok: true, workspace: saved.workspace, position: pos, paperOnly: true, liveTradingEnabled: false, serverNow: now });
+        if (!saved.ok) {
+          if (isDemoExecution) {
+            await storage.appendLog(
+              'RECOVERY',
+              'Lệch workspace sau khi đặt lệnh thủ công Demo',
+              `${ws.state.pair} · ${manualClientOid} · ${saved.error}`,
+              'bad',
+              now
+            ).catch(() => {});
+          }
+          return sendJson(res, saved.status || 409, {
+            ...saved,
+            ...(isDemoExecution ? { requiresReconcile: true, clientOid: manualClientOid } : {}),
+          });
+        }
+        await storage.appendLog(
+          'CHART_TRADE',
+          `${ev} từ biểu đồ${isDemoExecution ? ' (Demo)' : ''}`,
+          `${fillEntry.toFixed(4)} · ${margin} USDT × ${lev}x · SL ${sl.toFixed(4)} / TP ${tp.toFixed(4)}${executionMeta.orderId ? ` · ${executionMeta.orderId}` : ''}`,
+          'good',
+          now
+        );
+        return sendJson(res, 200, {
+          ok: true,
+          executionMode: executionRouter.mode,
+          execution: executionMeta,
+          workspace: saved.workspace,
+          position: pos,
+          paperOnly: PAPER_ONLY,
+          liveTradingEnabled: LIVE_TRADING_ENABLED,
+          serverNow: now,
+        });
       }
 
       res.setHeader('Allow', 'GET, PUT, POST');

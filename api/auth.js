@@ -14,7 +14,7 @@ import {
   verifyPassword,
 } from './_lib/auth.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
-import { createRateLimiter } from './_lib/rateLimit.js';
+import { checkDistributedRateLimit, createRateLimiter } from './_lib/rateLimit.js';
 import { getRuntime } from './_lib/runtime.js';
 
 export function createAuthHandler(deps = {}) {
@@ -65,7 +65,12 @@ export function createAuthHandler(deps = {}) {
 
     // POST /api/auth?action=setup
     if (req.method === 'POST' && action === 'setup') {
-      const rl = rateLimiter.check(req, 'auth:setup', { max: 5, windowMs: 10 * 60_000, now });
+      const rl = await checkDistributedRateLimit(storage, req, 'auth:setup', {
+        max: 5,
+        windowMs: 10 * 60_000,
+        now,
+        fallbackLimiter: rateLimiter,
+      });
       if (!rl.ok) {
         res.setHeader('Retry-After', String(rl.retryAfterSec));
         return sendJson(res, 429, {
@@ -122,7 +127,12 @@ export function createAuthHandler(deps = {}) {
 
     // POST /api/auth?action=login
     if (req.method === 'POST' && action === 'login') {
-      const rl = rateLimiter.check(req, 'auth:login', { max: 8, windowMs: 5 * 60_000, now });
+      const rl = await checkDistributedRateLimit(storage, req, 'auth:login', {
+        max: 8,
+        windowMs: 5 * 60_000,
+        now,
+        fallbackLimiter: rateLimiter,
+      });
       if (!rl.ok) {
         res.setHeader('Retry-After', String(rl.retryAfterSec));
         return sendJson(res, 429, {

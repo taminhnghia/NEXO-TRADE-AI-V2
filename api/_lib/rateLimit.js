@@ -83,3 +83,20 @@ export function createRateLimiter(defaultOpts = {}) {
 export function resetGlobalRateLimits() {
   BUCKETS.clear();
 }
+
+export async function checkDistributedRateLimit(
+  storage,
+  req,
+  action,
+  { max = 10, windowMs = 60_000, now = Date.now(), fallbackLimiter = null } = {}
+) {
+  const ip = getClientIp(req);
+  const key = `${String(action || 'default')}:${ip}`.slice(0, 160);
+  if (storage && typeof storage.consumeRateLimit === 'function') {
+    return storage.consumeRateLimit({ key, max, windowMs, now });
+  }
+  if (fallbackLimiter && typeof fallbackLimiter.check === 'function') {
+    return fallbackLimiter.check(req, action, { max, windowMs, now });
+  }
+  return checkRateLimit(key, { max, windowMs, now });
+}

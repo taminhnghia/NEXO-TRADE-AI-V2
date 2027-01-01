@@ -268,6 +268,16 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
         ? { protectedQty: Math.min(qty, Number(p.protectedQty)) }
         : {}),
       ...(p.isHedge ? { isHedge: true } : {}),
+      ...(p.execution && typeof p.execution === 'object'
+        ? {
+            execution: {
+              mode: ['paper', 'bitget-demo'].includes(p.execution.mode) ? p.execution.mode : 'paper',
+              ...(p.execution.orderId ? { orderId: String(p.execution.orderId).slice(0, 80) } : {}),
+              ...(p.execution.clientOid ? { clientOid: String(p.execution.clientOid).slice(0, 64) } : {}),
+              ...(p.execution.status ? { status: String(p.execution.status).slice(0, 24) } : {}),
+            },
+          }
+        : {}),
       peakROE: Number.isFinite(Number(p.peakROE)) ? Number(p.peakROE) : 0,
       reversed: !!p.reversed,
       lastCheckedBar: Number.isFinite(Number(p.lastCheckedBar)) ? Number(p.lastCheckedBar) : 0,
@@ -384,6 +394,15 @@ export function sanitizeWorkspaceState(input, fallback = defaultWorkspaceState()
             id: String(o.id).trim().slice(0, 64),
             ...(typeof o.closeId === 'string' && o.closeId.trim()
               ? { closeId: String(o.closeId).trim().slice(0, 80) }
+              : {}),
+            ...(typeof o.clientOid === 'string' && o.clientOid.trim()
+              ? { clientOid: String(o.clientOid).trim().slice(0, 64) }
+              : {}),
+            ...(typeof o.exchangeOrderId === 'string' && o.exchangeOrderId.trim()
+              ? { exchangeOrderId: String(o.exchangeOrderId).trim().slice(0, 80) }
+              : {}),
+            ...(o.executionMode && ['paper', 'bitget-demo'].includes(o.executionMode)
+              ? { executionMode: o.executionMode }
               : {}),
             source: o.source,
             side: Number(o.side),

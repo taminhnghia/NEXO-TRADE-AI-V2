@@ -43,6 +43,8 @@ export function loadV584Modules() {
 
 export function createBotEngine(storage, options = {}) {
   const snapshotProvider = options.snapshotProvider || fetchPublicSnapshot;
+  const executionRouter = options.executionRouter || null;
+  const isExchangeBacked = () => Boolean(executionRouter && executionRouter.mode === 'bitget-demo');
 
   async function verifyOwnerSessionActive(ownerSessionId, atNow) {
     if (!ownerSessionId) return { active: false, reason: 'NO_OWNER_SESSION' };
@@ -242,18 +244,57 @@ export function createBotEngine(storage, options = {}) {
         stateMutated = true;
       };
 
-      const closePartial = (p, q, event) => {
-        if (!p || state.positions[p.source] !== p) return;
-        const price = p.side === 1 ? quote.b : quote.a;
-        const qty = Math.min(q, p.qty);
-        if (!(qty > 0)) return;
+      const closePartial = async (p, q, event) => {
+        if (!p || state.positions[p.source] !== p) return false;
+        let price = p.side === 1 ? quote.b : quote.a;
+        let qty = Math.min(q, p.qty);
+        if (!(qty > 0)) return false;
+
+        let execTag = '';
+        if (isExchangeBacked() && p.execution?.mode !== 'paper') {
+          const eventSlug = String(event || 'exit').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'exit';
+          const exitCid = `nbx_${p.id}_${p.stage}_${eventSlug}_${Math.round(qty * 1e5)}`.slice(0, 64);
+          const execRes = await executionRouter.executeExit({
+            symbol: state.pair,
+            side: p.side,
+            qty,
+            orderType: 'market',
+            clientOid: exitCid,
+            source: p.source,
+            now,
+          });
+          if (!execRes.ok) {
+            const failNote = execRes.unknownOrder
+              ? `Đóng ${p.source} (${event}) chưa rõ trạng thái trên Bitget Demo — giữ nguyên vị thế, cần reconcile.`
+              : `Đóng ${p.source} (${event}) bị Bitget Demo từ chối: ${execRes.message || execRes.error}`;
+            tickNote = tickNote ? `${tickNote} · ${failNote}` : failNote;
+            if (typeof storage.appendLog === 'function') {
+              await storage.appendLog(
+                execRes.unknownOrder ? 'RECOVERY' : 'EXECUTION',
+                execRes.unknownOrder ? 'Đóng lệnh Demo chưa rõ — cần đối soát' : 'Đóng lệnh Demo thất bại',
+                `${p.source} · ${exitCid} · ${execRes.error || 'EXIT_FAILED'}`,
+                'bad',
+                now
+              ).catch(() => {});
+            }
+            return false;
+          }
+          if (Number.isFinite(Number(execRes.avgPrice)) && Number(execRes.avgPrice) > 0) {
+            price = Number(execRes.avgPrice);
+          }
+          if (Number.isFinite(Number(execRes.filledQty)) && Number(execRes.filledQty) > 0) {
+            qty = Math.min(Number(execRes.filledQty), p.qty);
+          }
+          execTag = execRes.orderId ? ` [Demo ${execRes.orderId}]` : ` [Demo ${execRes.clientOid}]`;
+        }
+
         const fee = price * qty * p.cfg.fee;
         const pl = (price - p.entry) * qty * p.side - fee;
         state.cash += pl;
         p.real += pl;
         p.margin *= 1 - qty / p.qty;
         p.qty -= qty;
-        pushLog(p, event, price, pl, qty, fee);
+        pushLog(p, `${event}${execTag}`, price, pl, qty, fee);
         if (p.qty < 1e-9) {
           state.closed += 1;
           if (p.real > 0) state.wins += 1;
@@ -277,13 +318,14 @@ export function createBotEngine(storage, options = {}) {
             state.locked = true;
           }
         }
+        return true;
       };
 
       // 1. Evaluate Cross pool & Isolated liquidation checks (always runs for risk management).
       const crossPool = P.crossPool(state.cash, active(), quote.mark);
       if (crossPool.breached) {
         for (const p of active().filter((x) => x.cfg.mode === 'cross')) {
-          closePartial(p, p.qty, 'Thanh lý Cross ước tính (server)');
+          await closePartial(p, p.qty, 'Thanh lý Cross ước tính (server)');
         }
         state.locked = true;
       }
@@ -297,7 +339,7 @@ export function createBotEngine(storage, options = {}) {
           margin: p.margin,
         });
         if (liq > 0 && p.side * (quote.mark - liq) <= 0) {
-          closePartial(p, p.qty, 'Thanh lý Isolated ước tính (server)');
+          await closePartial(p, p.qty, 'Thanh lý Isolated ước tính (server)');
           state.locked = true;
         }
       }
@@ -326,7 +368,7 @@ export function createBotEngine(storage, options = {}) {
         const ep = p.side === 1 ? quote.b : quote.a;
         if (p.cfg.manualProtection) {
           const alarm = libs.manual.trigger(p.side, ep, p.stop, p.cfg.manualProtection.target);
-          if (alarm) closePartial(p, p.qty, `${alarm} (server)`);
+          if (alarm) await closePartial(p, p.qty, `${alarm} (server)`);
           continue;
         }
         const roe = (((ep - p.entry) * p.qty * p.side) / p.margin) * 100;
@@ -339,16 +381,16 @@ export function createBotEngine(storage, options = {}) {
           stateMutated = true;
         }
         if (p.side * (ep - p.stop) <= 0) {
-          closePartial(p, p.qty, 'Cắt lỗ / dừng động (server)');
+          await closePartial(p, p.qty, 'Cắt lỗ / dừng động (server)');
         } else if (p.reversed && roe >= p.cfg.recover) {
-          closePartial(p, p.qty, 'Chốt hồi phục ROE (server)');
+          await closePartial(p, p.qty, 'Chốt hồi phục ROE (server)');
         } else if (p.cfg.maxHold > 0 && quote.ts - p.opened >= p.cfg.maxHold * 60_000) {
-          closePartial(p, p.qty, 'Hết thời hạn giữ (server)');
+          await closePartial(p, p.qty, 'Hết thời hạn giữ (server)');
         } else if (validHistory && state.botMeta.lastBar > p.lastCheckedBar) {
           p.lastCheckedBar = state.botMeta.lastBar;
           stateMutated = true;
           if (roe >= p.cfg.early && state.botMeta.signalSide !== p.side) {
-            closePartial(p, p.qty, 'Chốt sớm · động lượng suy yếu (server)');
+            await closePartial(p, p.qty, 'Chốt sớm · động lượng suy yếu (server)');
           }
         }
         while (
@@ -356,8 +398,10 @@ export function createBotEngine(storage, options = {}) {
           p.stage < 3 &&
           p.side * (ep / p.entry - 1) >= p.cfg.tp * [1, 1.5, 2][p.stage]
         ) {
-          const k = p.stage++;
-          closePartial(p, p.total * [0.3, 0.3, 0.25][k], `TP${k + 1} (server)`);
+          const k = p.stage;
+          const closedTp = await closePartial(p, p.total * [0.3, 0.3, 0.25][k], `TP${k + 1} (server)`);
+          if (!closedTp) break;
+          p.stage += 1;
           if (state.positions[p.source] === p) {
             p.stop = p.entry * (1 + p.side * (p.stage >= 2 ? p.cfg.tp : 0));
             p.best = ep;
@@ -380,7 +424,7 @@ export function createBotEngine(storage, options = {}) {
       if (state.positions.Bot) {
         const bp = state.positions.Bot;
         if (botCash() + P.pnl(bp, quote.mark) <= state.base * (1 - bp.cfg.risk / 100)) {
-          closePartial(bp, bp.qty, 'Hạn mức lỗ phiên BOT (server)');
+          await closePartial(bp, bp.qty, 'Hạn mức lỗ phiên BOT (server)');
           state.locked = true;
         }
       }
@@ -480,11 +524,96 @@ export function createBotEngine(storage, options = {}) {
                 },
               };
               if (P.riskReserve([pos]) + fee <= botCash() - state.base * (1 - strat.risk / 100) + 1e-8) {
-                state.positions.Bot = pos;
-                state.cash -= fee;
-                state.botMeta.pending = 0;
-                openedNewOrder = true;
-                pushLog(pos, 'Vào đợt 1 (server)', entry, -fee, qty, fee);
+                let exchangeEntryAccepted = null;
+                if (isExchangeBacked()) {
+                  // Block new BOT entries if unresolved unknown orders exist in durable ledger.
+                  const unresolved =
+                    typeof storage.listUnknownOrders === 'function'
+                      ? await storage.listUnknownOrders({ mode: 'bitget-demo', limit: 10 })
+                      : [];
+                  if (unresolved.length > 0) {
+                    state.botMeta.pending = 0;
+                    stateMutated = true;
+                    tickNote = `Đang có ${unresolved.length} lệnh Bitget Demo chưa xác định trạng thái — tạm dừng mở lệnh mới để chờ reconcile.`;
+                  } else {
+                    const entryCid = `nbe_${state.session}_${state.botMeta.lastBar}_${side > 0 ? 'L' : 'S'}`.slice(0, 64);
+                    const execRes = await executionRouter.executeEntry({
+                      symbol: state.pair,
+                      side,
+                      orderType: 'market',
+                      qty,
+                      price: entry,
+                      stopLoss: pos.stop,
+                      takeProfit: entry * (1 + side * strat.tp),
+                      marginMode: pos.cfg.mode,
+                      clientOid: entryCid,
+                      quoteTs: quote.ts,
+                      source: 'Bot',
+                      now,
+                    });
+                    if (!execRes.ok) {
+                      state.botMeta.pending = 0;
+                      stateMutated = true;
+                      tickNote = execRes.unknownOrder
+                        ? `Lệnh mở BOT trên Bitget Demo chưa rõ trạng thái (${entryCid}) — đã ghi nhận UNKNOWN để reconcile, không tự mở lại.`
+                        : `Bitget Demo từ chối mở lệnh BOT: ${execRes.message || execRes.error}`;
+                      if (typeof storage.appendLog === 'function') {
+                        await storage.appendLog(
+                          execRes.unknownOrder ? 'RECOVERY' : 'EXECUTION',
+                          execRes.unknownOrder ? 'Lệnh BOT Demo UNKNOWN — cần reconcile' : 'Lệnh BOT Demo bị từ chối',
+                          `${state.pair} · ${entryCid} · ${execRes.error || 'FAILED'}`,
+                          'bad',
+                          now
+                        ).catch(() => {});
+                      }
+                    } else {
+                      exchangeEntryAccepted = execRes;
+                      if (Number.isFinite(Number(execRes.avgPrice)) && Number(execRes.avgPrice) > 0) {
+                        pos.entry = Number(execRes.avgPrice);
+                        pos.anchor = pos.entry;
+                        pos.best = pos.entry;
+                        pos.stop = pos.entry * (1 - side * strat.sl);
+                      }
+                      if (Number.isFinite(Number(execRes.filledQty)) && Number(execRes.filledQty) > 0) {
+                        pos.qty = Number(execRes.filledQty);
+                        pos.total = pos.qty;
+                      }
+                      pos.execution = {
+                        mode: execRes.mode || 'bitget-demo',
+                        ...(execRes.orderId ? { orderId: execRes.orderId } : {}),
+                        clientOid: execRes.clientOid || entryCid,
+                        status: execRes.status || 'FILLED',
+                      };
+                      state.positions.Bot = pos;
+                      state.cash -= fee;
+                      state.botMeta.pending = 0;
+                      openedNewOrder = true;
+                      pushLog(
+                        pos,
+                        `Vào đợt 1 (server · Demo${execRes.orderId ? ` ${execRes.orderId}` : ''})`,
+                        pos.entry,
+                        -fee,
+                        pos.qty,
+                        fee
+                      );
+                    }
+                  }
+                } else {
+                  state.positions.Bot = pos;
+                  state.cash -= fee;
+                  state.botMeta.pending = 0;
+                  openedNewOrder = true;
+                  pushLog(pos, 'Vào đợt 1 (server)', entry, -fee, qty, fee);
+                }
+                if (exchangeEntryAccepted && typeof storage.appendLog === 'function' && exchangeEntryAccepted.recovered) {
+                  await storage.appendLog(
+                    'RECOVERY',
+                    'Đã khôi phục lệnh BOT Demo sau timeout',
+                    `${state.pair} · ${exchangeEntryAccepted.clientOid} · ${exchangeEntryAccepted.orderId || ''}`,
+                    'good',
+                    now
+                  ).catch(() => {});
+                }
               }
             } else {
               state.botMeta.pending = 0;
@@ -524,6 +653,15 @@ export function createBotEngine(storage, options = {}) {
       committed = true;
 
       if (!commitRes.ok) {
+        if (openedNewOrder && isExchangeBacked() && typeof storage.appendLog === 'function') {
+          await storage.appendLog(
+            'RECOVERY',
+            'Lệch trạng thái sau commit BOT Demo — cần reconcile',
+            `${state.pair} · ${commitRes.error} · execId=${execId}`,
+            'bad',
+            now
+          ).catch(() => {});
+        }
         return {
           ok: false,
           status: commitRes.status || 409,
@@ -532,6 +670,7 @@ export function createBotEngine(storage, options = {}) {
           execId,
           fencingToken,
           tradeCommitted: false,
+          requiresReconcile: openedNewOrder && isExchangeBacked(),
           bot: commitRes.bot,
           executionHealth: computeBotExecutionHealth(commitRes.bot, now),
         };
@@ -547,12 +686,13 @@ export function createBotEngine(storage, options = {}) {
         tickNote,
         execId,
         fencingToken,
+        executionMode: executionRouter ? executionRouter.mode : 'paper',
         targetHit: !!state.targetHit,
         locked: !!state.locked,
         bot: commitRes.bot,
         executionHealth: computeBotExecutionHealth(commitRes.bot, now),
-        paperOnly: true,
-        liveTradingEnabled: false,
+        paperOnly: PAPER_ONLY,
+        liveTradingEnabled: LIVE_TRADING_ENABLED,
       };
     } finally {
       if (!committed) {

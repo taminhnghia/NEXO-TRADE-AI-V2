@@ -14,7 +14,10 @@ export function createBotHandler(deps = {}) {
   return async function handler(req, res) {
     const runtime = deps.storage && deps.botEngine ? deps : getRuntime();
     const { storage, botEngine } = runtime;
-    const executionRouter = deps.executionRouter || createExecutionRouter({ nowFn: deps.now || Date.now });
+    const executionRouter =
+      deps.executionRouter ||
+      runtime.executionRouter ||
+      createExecutionRouter({ storage, nowFn: deps.now || Date.now });
     const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
     const now = deps.now ? deps.now() : Date.now();
 
@@ -118,6 +121,18 @@ export function createBotHandler(deps = {}) {
         const ws = await storage.getWorkspace();
         const symbol = body.symbol ? String(body.symbol).toUpperCase() : ws.state.pair;
         const report = await executionRouter.reconcile(ws.state, symbol, now);
+        const recCount = report.recovery?.recovered || 0;
+        const mismatchCount = Array.isArray(report.mismatches) ? report.mismatches.length : 0;
+        const unknownCount = Array.isArray(report.unknownOrders) ? report.unknownOrders.length : 0;
+        if ((recCount > 0 || mismatchCount > 0 || unknownCount > 0) && typeof storage.appendLog === 'function') {
+          await storage.appendLog(
+            'RECONCILE',
+            report.synced ? 'Đối soát & khôi phục lệnh thành công' : 'Phát hiện lệch đối soát sàn',
+            `${symbol} · khôi phục=${recCount} · lệch=${mismatchCount} · unknown=${unknownCount}`,
+            report.synced ? 'good' : 'bad',
+            now
+          ).catch(() => {});
+        }
         return sendJson(res, 200, {
           ...report,
           paperOnly: PAPER_ONLY,
