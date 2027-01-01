@@ -1049,6 +1049,48 @@ export function createBitgetDemoAdapter({
   return adapter;
 }
 
+
+// Read-only capability inventory. Never uses Paper balances and never places or cancels an order.
+export async function readDemoOverview(adapter, now = Date.now()) {
+  const result = {
+    ok: false, mode: 'bitget-demo', configured: adapter.isConfigured(), authenticated: false,
+    accountType: null, apiVersion: null, balance: null, balanceStatus: 'unknown',
+    symbols: ALLOWED_SYMBOLS.map(symbol => ({ symbol, status: 'unknown' })),
+    checkedAt: now, paperOnly: true, liveTradingEnabled: false,
+  };
+  if (!result.configured) { result.error = 'BITGET_DEMO_NOT_CONFIGURED'; return result; }
+  try {
+    const account = await adapter.detectAccountType({ force: true });
+    result.authenticated = true;
+    result.accountType = account.accountType;
+    result.apiVersion = account.apiVersion;
+  } catch {
+    result.error = 'DEMO_AUTH_CHECK_FAILED';
+    return result;
+  }
+  const [bal, ...instruments] = await Promise.allSettled([
+    adapter.getBalance(), ...ALLOWED_SYMBOLS.map(symbol => adapter.getInstrument(symbol)),
+  ]);
+  if (bal.status === 'fulfilled') {
+    const data = bal.value;
+    if (data?.mode === 'bitget-demo' && Number.isFinite(data.equity) && Number.isFinite(data.available)) {
+      result.balance = { equity: data.equity, available: data.available };
+      result.balanceStatus = data.available > 0 ? 'available' : 'zero_or_unavailable';
+    }
+  }
+  result.symbols = instruments.map((entry, i) => {
+    const symbol = ALLOWED_SYMBOLS[i];
+    if (entry.status === 'fulfilled' && entry.value?.symbol === symbol) {
+      const item = entry.value;
+      return { symbol, status: String(item.symbolStatus || '').toLowerCase() === 'normal' ? 'supported' : 'not_trading',
+        minQty: item.minTradeNum, minAmount: item.minTradeAmount, quantityPrecision: item.tradeNumScale, pricePrecision: item.priceScale };
+    }
+    return { symbol, status: entry.status === 'rejected' && entry.reason?.code === 'DEMO_SYMBOL_UNAVAILABLE' ? 'unsupported' : 'unknown' };
+  });
+  result.ok = result.balance !== null && result.symbols.every(item => item.status !== 'unknown');
+  return result;
+}
+
 export function createPaperAdapter() {
   return {
     mode: 'paper',
