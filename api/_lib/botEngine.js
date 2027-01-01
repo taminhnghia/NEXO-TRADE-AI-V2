@@ -4,6 +4,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import {
   AUTH_MAX_AGE_MS,
+  positionExecutionMode,
+  hasForeignExecutionExposure,
   FRAME_MS,
   LIVE_TRADING_ENABLED,
   PAPER_ONLY,
@@ -251,7 +253,11 @@ export function createBotEngine(storage, options = {}) {
         if (!(qty > 0)) return false;
 
         let execTag = '';
-        if (isExchangeBacked() && p.execution?.mode !== 'paper') {
+        if (positionExecutionMode(p) === 'bitget-demo' && !isExchangeBacked()) {
+          tickNote = 'Vị thế Bitget Demo chưa thể đóng trong Paper; giữ nguyên để đối soát.';
+          return false;
+        }
+        if (isExchangeBacked() && positionExecutionMode(p) === 'bitget-demo') {
           const eventSlug = String(event || 'exit').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'exit';
           const exitCid = `nbx_${p.id}_${p.stage}_${eventSlug}_${Math.round(qty * 1e5)}`.slice(0, 64);
           const execRes = await executionRouter.executeExit({
@@ -439,6 +445,7 @@ export function createBotEngine(storage, options = {}) {
         !ownerExpired48h &&
         validHistory &&
         !state.positions.Bot &&
+        !hasForeignExecutionExposure(state, executionRouter?.mode || 'paper') &&
         !state.locked &&
         state.botMeta.pending &&
         state.botMeta.lastBar >= state.botMeta.coolUntil
