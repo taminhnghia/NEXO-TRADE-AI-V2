@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V6.1.1 — Neon-authoritative account and Cloud BOT controls.
+  // NEXO Trade AI V6.2.0 — Neon-authoritative account and Cloud BOT controls.
   // Never import browser demo trading state into the Cloud automatically.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
   const AUTH_WARN_MS = 6 * 60 * 60 * 1000;
@@ -28,6 +28,12 @@
   let mutation = false;
   let authSubmitting = false;
   let statusReqSeq = 0;
+  let pullSeq = 0;
+  let syncRetryCount = 0;
+  const MAX_SYNC_RETRIES = 3;
+  let syncRetryTimer = null;
+  let lastSyncError = '';
+  let lastSyncErrorCode = '';
   let draftEmail = '';
   let draftPassword = '';
   let draftReauthPassword = '';
@@ -35,8 +41,73 @@
   let activeAuthSelStart = null;
   let activeAuthSelEnd = null;
 
+  function canOpenNewOrdersFn() {
+    const offset = Number(window.NexoServerClockOffset || 0);
+    const serverNow = Date.now() + (Number.isFinite(offset) ? offset : 0);
+    const deadline = Number(state.auth?.reauthDeadlineAt);
+    const deadlineOk = Number.isFinite(deadline) && deadline > 0 ? deadline > serverNow : state.auth?.canOpenNewOrders === true;
+    return (
+      ready &&
+      state.auth?.authenticated === true &&
+      state.auth.canOpenNewOrders === true &&
+      !state.auth.authExpired48h &&
+      deadlineOk
+    );
+  }
+  function canProtectiveExitFn() {
+    return ready && state.auth?.authenticated === true && !mutation && !state.loading;
+  }
+  function getSnapshot() {
+    return {
+      ready,
+      workspace: ready ? state.sync : null,
+      bot: ready ? state.bot : null,
+      executionHealth: ready ? state.executionHealth : null,
+      auth: state.auth
+        ? {
+            authenticated: state.auth.authenticated === true,
+            authExpired48h: state.auth.authExpired48h === true,
+            canOpenNewOrders: state.auth.canOpenNewOrders === true,
+            reauthDeadlineAt: state.auth.reauthDeadlineAt ?? null,
+            remainingMs: state.auth.remainingMs ?? null,
+            sessionId: state.auth.sessionId || null,
+          }
+        : null,
+      storage: state.storage ? { ...state.storage } : null,
+      lastSyncError,
+      lastSyncErrorCode,
+      syncRetryCount,
+      maxSyncRetries: MAX_SYNC_RETRIES,
+      lastPulledAt: state.lastPulledAt,
+      canOpenNewOrders: canOpenNewOrdersFn(),
+      canProtectiveExit: canProtectiveExitFn(),
+    };
+  }
+  function clearSyncRetry() {
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
+  }
+  function scheduleSyncRetry(errorText, errorCode) {
+    if (errorText) lastSyncError = errorText;
+    if (errorCode) lastSyncErrorCode = errorCode;
+    if (!state.auth?.authenticated || authSubmitting) return;
+    if (syncRetryCount >= MAX_SYNC_RETRIES || syncRetryTimer) return;
+    syncRetryCount += 1;
+    const delayMs = 1000 * (2 ** (syncRetryCount - 1));
+    syncRetryTimer = setTimeout(() => {
+      syncRetryTimer = null;
+      if (state.auth?.authenticated && !authSubmitting && !mutation) {
+        pullSync(true);
+      }
+    }, delayMs);
+    if (typeof syncRetryTimer === 'object' && typeof syncRetryTimer?.unref === 'function') {
+      syncRetryTimer.unref();
+    }
+  }
   function publish() {
-    window.dispatchEvent(new CustomEvent('nexo-cloud-state', { detail: { ready, workspace: ready ? state.sync : null, bot: ready ? state.bot : null, executionHealth: ready ? state.executionHealth : null } }));
+    window.dispatchEvent(new CustomEvent('nexo-cloud-state', { detail: getSnapshot() }));
   }
   function notifyAuthChanged() {
     window.dispatchEvent(new CustomEvent('nexo-auth-changed', {
@@ -52,10 +123,14 @@
     const rawCode = typeof r?.data?.error === 'string' && /^[A-Z0-9_:-]{2,64}$/i.test(r.data.error)
       ? r.data.error.toUpperCase()
       : '';
+    const rawRef = typeof r?.data?.correlationId === 'string' && /^[a-f0-9-]{6,32}$/i.test(r.data.correlationId)
+      ? r.data.correlationId
+      : '';
     const msg = typeof r?.data?.message === 'string' && r.data.message.trim()
       ? r.data.message.trim()
       : fallback;
-    return `${rawCode ? `[${statusLabel} · ${rawCode}]` : `[${statusLabel}]`} ${msg}`;
+    const tag = rawCode ? `[${statusLabel} · ${rawCode}]` : `[${statusLabel}]`;
+    return `${tag} ${msg}${rawRef ? ` (ref:${rawRef})` : ''}`;
   }
   function acceptWorkspace(ws) {
     if (ws?.state && (!state.sync || Number(ws.revision) >= Number(state.sync.revision))) state.sync = ws;
@@ -168,7 +243,20 @@
         short: 'BOT: —',
       };
     }
-    if (!ready) return { dot: "warn", text: "Đang chờ dữ liệu Neon", short: "Chưa đồng bộ" };
+    if (!ready) {
+      if (syncRetryTimer || (syncRetryCount > 0 && syncRetryCount < MAX_SYNC_RETRIES)) {
+        return {
+          dot: 'warn',
+          text: `Đang thử đồng bộ (${syncRetryCount}/${MAX_SYNC_RETRIES})…`,
+          short: 'Thử lại đồng bộ',
+        };
+      }
+      return {
+        dot: lastSyncErrorCode ? 'bad' : 'warn',
+        text: lastSyncErrorCode ? `Chưa đồng bộ · ${lastSyncErrorCode}` : 'Đang đồng bộ dữ liệu Cloud…',
+        short: lastSyncErrorCode || 'Chưa đồng bộ',
+      };
+    }
     if (state.auth.authExpired48h) {
       return { dot: 'bad', text: 'Hết hạn 48h', short: 'Tạm dừng mở mới' };
     }
@@ -188,7 +276,7 @@
       return { dot: 'warn', text: `BOT tạm dừng · ${tickAge}`, short: 'Tạm dừng' };
     }
     return {
-      dot: state.auth.storageBackend === 'neon-postgres' ? 'ok' : 'warn',
+      dot: (state.storage?.connected === true || state.auth.storageBackend === 'neon-postgres') ? 'ok' : 'warn',
       text: `Cloud · BOT dừng · ${tickAge}`,
       short: 'Tạm dừng',
     };
@@ -259,7 +347,7 @@
       publish();
       manageHeartbeat();
       state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
-      setMsg(formatApiError(r, 'Không kết nối được server API V6.1.1.'), 'bad');
+      setMsg(formatApiError(r, 'Không kết nối được server API V6.2.0.'), 'bad');
       if (prevAuth) notifyAuthChanged();
       updateButton();
       return;
@@ -279,6 +367,10 @@
       await pullSync(true);
     } else {
       // Clear any stale in-memory bearer token so it cannot override future cookie logins.
+      clearSyncRetry();
+      syncRetryCount = 0;
+      lastSyncError = '';
+      lastSyncErrorCode = '';
       bearerToken = null;
       state.sync = null;
       state.bot = null;
@@ -300,42 +392,113 @@
   }
 
   async function doPullSync(silent = false) {
-    const sessionId = state.auth?.sessionId;
+    const myPullSeq = ++pullSeq;
     const r = await api('/api/sync', { cache: 'no-store' });
-    if (sessionId !== state.auth?.sessionId || !state.auth?.authenticated) return null;
+    // Discard only if a newer pull started or user explicitly logged out while request was in flight.
+    if (myPullSeq !== pullSeq) return null;
+    if (!state.auth?.authenticated && r.data?.auth?.authenticated !== true) {
+      return null;
+    }
     if (!r.ok) {
-      ready = false;
-      publish();
-      state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Cloud' };
+      const errCode = typeof r.data?.error === 'string' ? r.data.error : `HTTP_${r.status || 0}`;
+      const errText = formatApiError(r, 'Không tải được trạng thái Cloud.');
+      lastSyncErrorCode = errCode;
+      lastSyncError = errText;
       if (r.status === 401) {
+        clearSyncRetry();
+        syncRetryCount = 0;
+        ready = false;
         bearerToken = null;
         state.sync = null; state.bot = null; state.executionHealth = null;
         if (state.auth) state.auth.authenticated = false;
+        publish();
         manageHeartbeat();
         notifyAuthChanged();
-      } else if (r.status === 503) {
-        state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Neon' };
+      } else {
+        ready = false;
+        state.storage = {
+          connected: false,
+          backend: state.storage?.backend || 'neon-postgres',
+          label: r.data?.message || 'Mất kết nối Cloud',
+        };
+        if (r.status === 0 || r.status === 429 || r.status === 502 || r.status === 503 || r.status === 504) {
+          scheduleSyncRetry(errText, errCode);
+        }
+        publish();
       }
-      if (!silent) setMsg(formatApiError(r, 'Không tải được trạng thái Cloud.'), 'bad');
+      if (!silent) setMsg(errText, 'bad');
       updateButton();
       render();
       return null;
     }
-    if (!r.data.workspace?.state || r.data.storage?.backend !== 'neon-postgres' || r.data.storage?.connected !== true) {
-      ready = false; state.storage = r.data.storage || null; publish(); updateButton(); render(); return null;
+    if (r.data?.ok === false) {
+      const errCode = r.data.error || 'SYNC_NOT_OK';
+      const errText = r.data.message || 'Phản hồi /api/sync trả về ok=false.';
+      ready = false;
+      scheduleSyncRetry(errText, errCode);
+      publish();
+      if (!silent) setMsg(errText, 'bad');
+      updateButton();
+      render();
+      return null;
+    }
+    if (r.data.auth && r.data.auth.authenticated === true) {
+      state.auth = state.auth ? { ...state.auth, ...r.data.auth } : { ...r.data.auth };
+    }
+    const wsState = r.data.workspace?.state;
+    const storageConnected = r.data.storage?.connected === true;
+    const storageBackend = r.data.storage?.backend;
+    const backendAllowed = !storageBackend || storageBackend === 'neon-postgres';
+    if (!wsState) {
+      const errText = 'Thiếu dữ liệu workspace.state trong phản hồi /api/sync.';
+      ready = false;
+      state.storage = r.data.storage || state.storage;
+      scheduleSyncRetry(errText, 'WORKSPACE_STATE_MISSING');
+      publish();
+      if (!silent) setMsg(errText, 'bad');
+      updateButton();
+      render();
+      return null;
+    }
+    if (!storageConnected) {
+      const errText = r.data.storage?.label || 'Cơ sở dữ liệu Neon chưa kết nối.';
+      ready = false;
+      state.storage = r.data.storage || state.storage;
+      scheduleSyncRetry(errText, 'DATABASE_DISCONNECTED');
+      publish();
+      if (!silent) setMsg(errText, 'bad');
+      updateButton();
+      render();
+      return null;
+    }
+    if (!backendAllowed) {
+      const errText = `Backend lưu trữ không khớp (${storageBackend}).`;
+      ready = false;
+      lastSyncErrorCode = 'STORAGE_BACKEND_MISMATCH';
+      lastSyncError = errText;
+      state.storage = r.data.storage || state.storage;
+      publish();
+      if (!silent) setMsg(errText, 'bad');
+      updateButton();
+      render();
+      return null;
     }
     acceptWorkspace(r.data.workspace);
-    if (!state.bot || Number(r.data.bot?.revision) >= Number(state.bot.revision)) { state.bot = r.data.bot; state.executionHealth = r.data.executionHealth || null; }
+    if (!state.bot || r.data.bot?.revision == null || Number(r.data.bot.revision) >= Number(state.bot.revision)) {
+      state.bot = r.data.bot;
+      state.executionHealth = r.data.executionHealth || null;
+    }
     state.logs = Array.isArray(r.data.logs) ? r.data.logs : [];
     state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
     state.storage = r.data.storage || state.storage;
-    if (r.data.auth && state.auth) {
-      state.auth = { ...state.auth, ...r.data.auth };
-    }
     if (Number.isFinite(Number(r.data.serverNow))) {
       window.NexoServerClockOffset = Number(r.data.serverNow) - Date.now();
     }
     state.lastPulledAt = r.data.serverNow || Date.now();
+    clearSyncRetry();
+    syncRetryCount = 0;
+    lastSyncError = '';
+    lastSyncErrorCode = '';
     ready = true;
     publish();
     manageHeartbeat();
@@ -343,6 +506,35 @@
     updateButton();
     render();
     return r.data;
+  }
+
+  async function recoverSync() {
+    // Explicit non-destructive recovery: re-checks auth and pulls Cloud state without deleting history, clearing risk locks, or restarting BOT.
+    clearSyncRetry();
+    syncRetryCount = 0;
+    lastSyncError = '';
+    lastSyncErrorCode = '';
+    setMsg('Đang khôi phục đồng bộ Paper Trading từ Neon (giữ nguyên lịch sử và khóa rủi ro)…', 'info');
+    updateButton();
+    render();
+    await refreshStatus();
+    if (state.auth?.authenticated && !ready) {
+      await pullSync(false);
+    }
+    if (ready) {
+      setMsg(`Khôi phục đồng bộ thành công (rev ${state.sync?.revision ?? '—'}). Khóa bảo vệ vốn và trạng thái BOT được giữ nguyên.`, 'good');
+    } else if (lastSyncError) {
+      setMsg(`Chưa khôi phục được: ${lastSyncError}`, 'bad');
+    }
+    updateButton();
+    render();
+    return {
+      ok: ready,
+      ready,
+      revision: state.sync?.revision ?? null,
+      lastSyncError,
+      lastSyncErrorCode,
+    };
   }
 
   async function tradeAction(action, detail = {}) {
@@ -456,12 +648,35 @@
 
   function renderUnifiedCluster(container) {
     const vs = botVisualStatus();
+    const authLabel = !state.auth
+      ? 'Đang kiểm tra…'
+      : !state.auth.authenticated
+        ? 'Chưa đăng nhập'
+        : state.auth.authExpired48h
+          ? 'Hết hạn 48h'
+          : 'Đã xác thực 48h';
     const cloudLabel =
       state.storage?.connected === false
         ? 'Mất kết nối'
-        : state.storage?.backend === 'neon-postgres'
-          ? 'Neon đã đồng bộ'
-          : 'Preview cục bộ';
+        : ready && state.sync
+          ? `Neon đã đồng bộ (rev ${state.sync.revision})`
+          : state.storage?.backend === 'neon-postgres' && state.storage?.connected === true
+            ? (lastSyncErrorCode ? `Lỗi sync: ${lastSyncErrorCode}` : 'Đang đồng bộ…')
+            : state.storage?.backend === 'neon-postgres'
+              ? 'Chờ Neon'
+              : 'Preview cục bộ';
+    const riskLabel = !ready
+      ? 'Chưa kiểm tra'
+      : state.sync?.state?.locked
+        ? 'Đã khóa rủi ro'
+        : 'An toàn';
+    const manualLabel = !ready
+      ? 'Chờ đồng bộ'
+      : canOpenNewOrdersFn()
+        ? (state.sync?.state?.positions?.['Thủ công'] ? 'Đang có vị thế (mở/đóng)' : 'Cho phép mở & đóng')
+        : state.auth?.authenticated
+          ? 'Chỉ đóng & chỉnh SL/TP'
+          : 'Cần đăng nhập';
     const lastTick = state.executionHealth?.lastServerTickAt ?? state.bot?.lastServerHeartbeatAt ?? state.bot?.lastTickAt;
     const tickSummary = lastTick ? `${fmtShortAge(lastTick)} trước` : 'Chưa có nhịp';
     const badgeClass = vs.dot === 'ok' ? 'good' : vs.dot === 'bad' ? 'bad' : 'warn';
@@ -486,6 +701,23 @@
             el('b', { text: tickSummary, title: fmtTime(lastTick) }),
           ]),
         ]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Xác thực' }), el('b', { text: authLabel })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Bảo vệ vốn' }), el('b', { style: `color:${state.sync?.state?.locked ? '#ffa3b0' : '#7ef0d2'}`, text: riskLabel })]),
+        el('div', { class: 'nexo-cs-kv' }, [el('span', { text: 'Thủ công (Paper)' }), el('b', { text: manualLabel })]),
+        lastSyncError && !ready
+          ? el('div', { class: 'nexo-cs-msg bad', text: `${lastSyncErrorCode ? `[${lastSyncErrorCode}] ` : ''}${lastSyncError}` })
+          : null,
+        state.auth?.authenticated && !ready
+          ? el('div', { class: 'nexo-cs-row' }, [
+              el('button', {
+                class: 'nexo-cs-btn primary',
+                type: 'button',
+                disabled: state.loading,
+                text: 'Khôi phục đồng bộ Paper',
+                onclick: () => recoverSync(),
+              }),
+            ])
+          : null,
         state.executionHealth?.reason
           ? el('div', { class: 'nexo-cs-msg bad', text: state.executionHealth.reason })
           : null,
@@ -496,7 +728,7 @@
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V6.1.1…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V6.2.0…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
       return;
     }
 
@@ -594,7 +826,7 @@
       container.append(
         el('div', { class: 'nexo-cs-card' }, [
           el('h4', {}, [
-            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V6.1.1)' : 'Đăng nhập bảo mật (48h)' }),
+            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V6.2.0)' : 'Đăng nhập bảo mật (48h)' }),
             el('span', { class: 'nexo-cs-badge warn', text: 'PAPER_ONLY' }),
           ]),
           !auth.hasEnvPasscode || auth.needsSetup ? emailInput : null,
@@ -957,10 +1189,10 @@
 
     const panel = el(
       'section',
-      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V6.1.1' },
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V6.2.0' },
       [
         el('div', { class: 'nexo-cs-head' }, [
-          el('strong', { text: 'NEXO V6.1.1 · Cloud & BOT' }),
+          el('strong', { text: 'NEXO V6.2.0 · Cloud & BOT' }),
           el('button', {
             type: 'button',
             class: 'nexo-cs-btn',
@@ -989,10 +1221,28 @@
     window.NexoCloud = {
       isAuthenticated: () => state.auth?.authenticated === true,
       isReady: () => ready && !mutation && !state.loading,
+      isBusy: () => mutation || state.loading,
       botAction: (action) => sendBotAction(action),
       tradeAction,
+      api: (url, opts) => api(url, opts),
+      getSnapshot,
+      getPaperSummary: () =>
+        state.sync?.state
+          ? {
+              base: Number(state.sync.state.base ?? 100),
+              cash: Number(state.sync.state.cash ?? 100),
+              locked: Boolean(state.sync.state.locked),
+              targetHit: Boolean(state.sync.state.targetHit),
+              pair: state.sync.state.pair || 'ZECUSDT',
+              openBot: Boolean(state.sync.state.positions?.Bot),
+              openManual: Boolean(state.sync.state.positions?.['Thủ công']),
+              revision: Number(state.sync.revision ?? 0),
+            }
+          : null,
       getBotState: () => state.bot?.state || null,
-      canOpenNewOrders: () => ready && state.auth?.authenticated === true && state.auth.canOpenNewOrders === true && !state.auth.authExpired48h && Number(state.auth.reauthDeadlineAt) > Date.now() + (window.NexoServerClockOffset || 0),
+      canOpenNewOrders: canOpenNewOrdersFn,
+      canProtectiveExit: canProtectiveExitFn,
+      recoverSync,
       refresh: () => refreshStatus(),
       open: () => {
         state.open = true;

@@ -294,7 +294,7 @@ console.log('Cloud strategy-settings: expiry, BOT lock, ranges, revision, cash/h
 // 5. Static safety invariants
 assert.equal(PAPER_ONLY, true);
 assert.equal(LIVE_TRADING_ENABLED, false);
-assert.equal(APP_VERSION, '6.1.1');
+assert.equal(APP_VERSION, '6.2.0');
 assert.equal(/\.innerHTML\b/.test(pcSrc), false, 'position-close.js must have zero innerHTML assignments');
 const indexHtml = fs.readFileSync('public/index.html', 'utf8');
 assert.ok(indexHtml.indexOf('position-close.js') > 0);

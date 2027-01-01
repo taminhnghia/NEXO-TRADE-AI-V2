@@ -4,9 +4,12 @@ import {
   QUOTE_FRESH_MS,
 } from './constants.js';
 import {
+  computeMinDemoOrderQty,
   createExchangeAdapter,
+  normalizeBitgetClientOid,
   reconcileExchangeState,
   resolveExecutionMode,
+  validateDemoOrderSpec,
 } from './bitgetAdapter.js';
 
 const AMBIGUOUS_ERROR_CODES = new Set([
@@ -642,6 +645,201 @@ export function createExecutionRouter({
       }
       return { checked: filtered.length, recovered, stillUnknown, cancelled, items };
     },
+    async getDiagnostics({ symbol = 'ZECUSDT', now = nowFn() } = {}) {
+      if (typeof activeAdapter.runDiagnostics !== 'function') {
+        return {
+          ok: false,
+          connected: false,
+          mode: activeAdapter.mode,
+          error: 'DIAGNOSTICS_UNAVAILABLE',
+          messageVi: 'Adapter hiện tại chưa hỗ trợ chẩn đoán kết nối.',
+          messageEn: 'Current adapter does not support connectivity diagnostics.',
+          checkedAt: now,
+        };
+      }
+      return activeAdapter.runDiagnostics({ symbol, now });
+    },
+    async runMinSizeDemoTest({
+      symbol = 'ZECUSDT',
+      side = 'buy',
+      leverage = 5,
+      marginMode = 'isolated',
+      stopLoss = null,
+      takeProfit = null,
+      refPrice = null,
+      confirm = false,
+      confirmText = '',
+      clientOid = null,
+      workspaceState = null,
+      now = nowFn(),
+    } = {}) {
+      if (activeAdapter.mode === 'live' && (LIVE_TRADING_ENABLED !== true || PAPER_ONLY === true)) {
+        const err = new Error('LIVE TRADING đang bị khóa cứng (LIVE_TRADING_ENABLED=false).');
+        err.code = 'LIVE_TRADING_DISABLED';
+        err.status = 403;
+        throw err;
+      }
+      if (activeAdapter.mode !== 'bitget-demo') {
+        return {
+          ok: false,
+          status: 400,
+          error: 'DEMO_ADAPTER_REQUIRED',
+          messageVi: 'Thử nghiệm lệnh Demo chỉ khả dụng khi EXECUTION_MODE=bitget-demo.',
+          messageEn: 'Minimum-size Demo order test is only available when EXECUTION_MODE=bitget-demo.',
+        };
+      }
+      if (confirm !== true || String(confirmText || '').trim() !== 'DEMO_TEST_ORDER') {
+        return {
+          ok: false,
+          status: 400,
+          error: 'EXPLICIT_CONFIRMATION_REQUIRED',
+          messageVi: 'Bắt buộc xác nhận rõ ràng (confirm=true và confirmText="DEMO_TEST_ORDER").',
+          messageEn: 'Explicit confirmation required (confirm=true and confirmText="DEMO_TEST_ORDER").',
+        };
+      }
+      if (hasDurableLedger && typeof storage.listUnknownOrders === 'function') {
+        const unresolved = await storage.listUnknownOrders({ mode: 'bitget-demo', limit: 10 });
+        if (unresolved.length > 0) {
+          return {
+            ok: false,
+            status: 409,
+            error: 'ORDER_UNKNOWN_RECOVERY_REQUIRED',
+            messageVi: `Đang có ${unresolved.length} lệnh UNKNOWN — chặn thử nghiệm mới để tránh lệnh trùng.`,
+            messageEn: `${unresolved.length} UNKNOWN order(s) exist — blocking test order to prevent duplicates.`,
+          };
+        }
+      }
+
+      const baseCid = normalizeBitgetClientOid(clientOid, 'dtest');
+      const entryCid = normalizeBitgetClientOid(`${baseCid}_e`, 'dte');
+      const closeCid = normalizeBitgetClientOid(`${baseCid}_c`, 'dtc');
+
+      const [inst, bal] = await Promise.all([
+        activeAdapter.getInstrument(symbol),
+        activeAdapter.getBalance(),
+      ]);
+      const minQty = computeMinDemoOrderQty(inst, refPrice || 0);
+      const spec = validateDemoOrderSpec({
+        instrument: { ...inst, lastPrice: refPrice || 0 },
+        side,
+        qty: minQty,
+        price: refPrice || null,
+        leverage,
+        marginMode,
+        availableMargin: bal?.available ?? null,
+        stopLoss,
+        takeProfit,
+      });
+      if (!spec.ok) {
+        return {
+          ok: false,
+          status: 400,
+          error: spec.errors[0]?.code || 'INVALID_DEMO_ORDER_SPEC',
+          messageVi: `Thông số lệnh Demo không hợp lệ: ${spec.errors.map((e) => e.message).join('; ')}`,
+          messageEn: `Invalid Demo order specification: ${spec.errors.map((e) => e.message).join('; ')}`,
+          validation: spec,
+        };
+      }
+
+      const steps = {
+        validation: { ok: true, spec },
+        entryOrder: null,
+        fillCheck: null,
+        positionCheck: null,
+        reduceOnlyClose: null,
+        finalReconciliation: null,
+      };
+
+      // Step 1: Submit minimum-size entry order (never auto-retries on timeout/network ambiguity).
+      const entryRes = await this.executeEntry({
+        symbol,
+        side,
+        orderType: 'market',
+        qty: spec.qty,
+        price: refPrice || null,
+        stopLoss: spec.stopLoss,
+        takeProfit: spec.takeProfit,
+        marginMode: spec.marginMode === 'crossed' ? 'cross' : 'isolated',
+        clientOid: entryCid,
+        source: 'Thủ công',
+        now,
+      });
+      steps.entryOrder = entryRes;
+      if (!entryRes.ok) {
+        return {
+          ok: false,
+          status: entryRes.status || 502,
+          error: entryRes.error || 'DEMO_ENTRY_FAILED',
+          unknownOrder: Boolean(entryRes.unknownOrder),
+          requiresRecovery: Boolean(entryRes.requiresRecovery),
+          safeRetry: false,
+          messageVi: entryRes.unknownOrder
+            ? `Lệnh mở Demo chưa rõ trạng thái (${entryCid}) — KHÔNG tự gửi lại, hãy chạy đối soát.`
+            : `Lệnh mở Demo thất bại: ${entryRes.message || entryRes.error}`,
+          messageEn: entryRes.unknownOrder
+            ? `Demo entry order status unknown (${entryCid}) — NO automatic retry; run reconciliation.`
+            : `Demo entry order failed: ${entryRes.message || entryRes.error}`,
+          steps,
+        };
+      }
+
+      // Step 2: Verify acknowledgement / fill detail via read-only lookup.
+      let filledQty = Number(entryRes.filledQty || spec.qty);
+      try {
+        const detail = await activeAdapter.getOrderDetail({
+          symbol,
+          orderId: entryRes.orderId || null,
+          clientOid: entryRes.clientOid || entryCid,
+        });
+        steps.fillCheck = detail;
+        if (Number(detail?.filledQty || 0) > 0) filledQty = Number(detail.filledQty);
+      } catch (err) {
+        steps.fillCheck = { ok: false, error: err?.code || 'ORDER_DETAIL_FAILED', message: err?.message };
+      }
+
+      // Step 3: Verify exchange position exists.
+      try {
+        const positions = await activeAdapter.getPositions({ symbol });
+        steps.positionCheck = { ok: true, count: positions.length, items: positions };
+      } catch (err) {
+        steps.positionCheck = { ok: false, error: err?.code || 'POSITION_CHECK_FAILED', message: err?.message };
+      }
+
+      // Step 4: Close strictly reduce-only using exact filled quantity.
+      const exitRes = await this.executeExit({
+        symbol,
+        side: side === 1 || String(side).toLowerCase() === 'buy' || String(side).toLowerCase() === 'long' ? 1 : -1,
+        qty: filledQty,
+        orderType: 'market',
+        clientOid: closeCid,
+        source: 'Thủ công',
+        now: nowFn(),
+      });
+      steps.reduceOnlyClose = exitRes;
+
+      // Step 5: Final read-only reconciliation.
+      const recon = await this.reconcile(workspaceState || { pair: symbol, base: 100, cash: 100, positions: {} }, symbol, nowFn());
+      steps.finalReconciliation = recon;
+
+      const allOk = Boolean(entryRes.ok && exitRes.ok && recon.ok);
+      return {
+        ok: allOk,
+        mode: activeAdapter.mode,
+        apiVersion: activeAdapter.getApiVersion ? activeAdapter.getApiVersion() : null,
+        clientOid: baseCid,
+        entryClientOid: entryRes.clientOid || entryCid,
+        closeClientOid: exitRes.clientOid || closeCid,
+        filledQty,
+        steps,
+        messageVi: allOk
+          ? `Hoàn tất thử nghiệm lệnh Demo tối thiểu (${filledQty} ${symbol}): mở, xác nhận khớp, đóng reduce-only và đối soát.`
+          : `Thử nghiệm Demo chưa hoàn tất trọn vẹn — kiểm tra chi tiết từng bước và đối soát thủ công.`,
+        messageEn: allOk
+          ? `Minimum-size Demo order test completed (${filledQty} ${symbol}): entry, fill check, reduce-only close, and final reconciliation.`
+          : `Demo order test did not finish cleanly — inspect step details and reconcile manually.`,
+        checkedAt: nowFn(),
+      };
+    },
     async reconcile(workspaceState, symbol = null, now = nowFn()) {
       const recovery =
         activeAdapter.mode !== 'paper'
@@ -652,6 +850,7 @@ export function createExecutionRouter({
         workspaceState,
         symbol,
         now,
+        readOnlyPreview: true,
       });
       const unknownOrders =
         hasDurableLedger && typeof storage.listUnknownOrders === 'function'

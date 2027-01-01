@@ -1,7 +1,28 @@
+import crypto from 'node:crypto';
+
+export function makeCorrelationId() {
+  return crypto.randomBytes(6).toString('hex');
+}
+
 export function sendJson(res, status, payload) {
-  res.setHeader('Cache-Control', 'no-store');
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  return res.status(status).json(payload);
+  if (!res) return null;
+  if (!res.headersSent && typeof res.setHeader === 'function') {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  }
+  const safePayload = payload && typeof payload === 'object' ? payload : { ok: status < 400 };
+  if (typeof res.status === 'function' && typeof res.json === 'function') {
+    return res.status(status).json(safePayload);
+  }
+  if (typeof res.status === 'function') {
+    res.status(status);
+  } else {
+    res.statusCode = status;
+  }
+  if (typeof res.end === 'function' && !res.headersSent) {
+    res.end(JSON.stringify(safePayload));
+  }
+  return res;
 }
 
 const MAX_JSON_BODY_BYTES = 4 * 1024 * 1024;

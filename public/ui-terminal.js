@@ -1,7 +1,7 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V6.1.1 — Terminal UI Shell (Auth Gate, Emergency Stop, Strategy Lab, VI/EN, Theme, Daily Report).
-  // Zero innerHTML. Paper Trading ONLY (LIVE_TRADING_ENABLED = false).
+  // NEXO Trade AI V6.2.0 — Terminal UI Shell (Auth Gate, Emergency Stop, Bitget Demo Diagnostics, Risk Recovery, Strategy Lab, VI/EN, Theme, Daily Report).
+  // Zero innerHTML. LIVE_TRADING_ENABLED = false.
 
   const LANG_KEY = 'nexo-lang-v1';
   const THEME_KEY = 'nexo-theme-v1';
@@ -26,6 +26,24 @@
       authNeedLogin: 'Bắt buộc đăng nhập để giao dịch & điều khiển BOT.',
       authExpired: 'Phiên xác thực quá 48h — chỉ cho phép quản lý đóng lệnh & Emergency Stop.',
       authBtn: 'Đăng nhập / Cloud',
+      acctTitle: 'Tách biệt tài khoản · Paper / Bitget Demo / Live',
+      paperLabel: 'PAPER (Mô phỏng Cloud)',
+      demoLabel: 'BITGET DEMO (Sàn thử nghiệm)',
+      liveLabel: 'LIVE (Khóa cứng)',
+      btnDiag: 'Kiểm tra kết nối Demo',
+      btnReconcile: 'Xem trước đối soát',
+      btnRisk: 'Chẩn đoán khóa rủi ro & BOT',
+      btnDemoTest: 'Thử lệnh Demo tối thiểu',
+      demoTestConfirmLabel: 'Nhập DEMO_TEST_ORDER để xác nhận mở và đóng reduce-only khối lượng tối thiểu trên Bitget Demo:',
+      demoTestRun: 'Xác nhận chạy test Demo',
+      demoTestCancel: 'Hủy',
+      demoTestDisabledPaper: 'Chỉ khả dụng khi server đặt EXECUTION_MODE=bitget-demo và đăng nhập <48h.',
+      noAuthDiag: 'Hãy đăng nhập để chạy kiểm tra kết nối, đối soát và chẩn đoán khóa rủi ro.',
+      initialCap: 'Vốn ban đầu',
+      cloudBal: 'Số dư Cloud',
+      demoEquity: 'Equity Demo',
+      demoAvail: 'Khả dụng Demo',
+      notConnected: 'Chưa xác thực sàn',
       nav: {
         futures: 'Giao dịch',
         strategyLabPage: 'Strategy Lab',
@@ -61,6 +79,24 @@
       authNeedLogin: 'Authentication required before trading or starting the BOT.',
       authExpired: '48h re-auth expired — protective closes & Emergency Stop remain enabled.',
       authBtn: 'Sign In / Cloud',
+      acctTitle: 'Account Separation · Paper / Bitget Demo / Live',
+      paperLabel: 'PAPER (Cloud Simulation)',
+      demoLabel: 'BITGET DEMO (Exchange Sandbox)',
+      liveLabel: 'LIVE (Hard Locked)',
+      btnDiag: 'Check Demo Connectivity',
+      btnReconcile: 'Reconciliation Preview',
+      btnRisk: 'Risk Lock & BOT Diagnostics',
+      btnDemoTest: 'Min-Size Demo Test',
+      demoTestConfirmLabel: 'Type DEMO_TEST_ORDER to confirm opening and reduce-only closing the minimum size on Bitget Demo:',
+      demoTestRun: 'Confirm Demo Test',
+      demoTestCancel: 'Cancel',
+      demoTestDisabledPaper: 'Only available when EXECUTION_MODE=bitget-demo and login is verified within 48h.',
+      noAuthDiag: 'Sign in to run connectivity diagnostics, reconciliation preview, and risk lock diagnosis.',
+      initialCap: 'Initial Capital',
+      cloudBal: 'Cloud Balance',
+      demoEquity: 'Demo Equity',
+      demoAvail: 'Demo Available',
+      notConnected: 'Not exchange-authenticated',
       nav: {
         futures: 'Terminal',
         strategyLabPage: 'Strategy Lab',
@@ -83,7 +119,14 @@
   let lang = 'vi';
   let theme = 'dark';
   let authState = { checked: false, authenticated: false, authExpired48h: false };
-  let exchangeInfo = { mode: 'paper', configured: true, paperOnly: true, liveTradingEnabled: false };
+  let exchangeInfo = { mode: 'paper', configured: true, apiVersion: 'paper', accountType: 'PAPER', connected: false, paperOnly: true, liveTradingEnabled: false };
+  let lastDiag = null;
+  let lastRecon = null;
+  let lastRisk = null;
+  let lastDemoTest = null;
+  let demoTestOpen = false;
+  let demoTestConfirmText = '';
+  let demoPanelBusy = false;
 
   try {
     const savedLang = localStorage.getItem(LANG_KEY);
@@ -130,7 +173,19 @@
 .nexo-lab-card strong{display:block;font-size:13px;color:#8df2e0;margin-bottom:4px}
 .nexo-mode-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;padding:8px 10px;border:1px solid #2e4656;background:#0e1b27;border-radius:8px;font-size:12px;color:#c9dde9}
 .nexo-mode-pill{padding:2px 7px;border-radius:4px;font-weight:700;font-size:11px;background:#173e3a;color:#8df2e0;border:1px solid #3c8f81}
+.nexo-mode-pill.demo{background:#18324c;color:#93d1ff;border-color:#3a79b0}
 .nexo-mode-pill.lock{background:#3a1d26;color:#ffb4c0;border-color:#9e465a}
+.nexo-acct-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:10px 0}
+.nexo-acct-card{border:1px solid #2d4454;background:#0e1b27;border-radius:9px;padding:10px;font-size:12px;display:flex;flex-direction:column;gap:5px}
+.nexo-acct-card h3{margin:0;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:6px;color:#edf7fb}
+.nexo-acct-kv{display:flex;justify-content:space-between;gap:8px;color:#adc3d2;font-variant-numeric:tabular-nums}
+.nexo-acct-kv b{color:#edf7fb;text-align:right}
+.nexo-acct-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.nexo-diag-box{border:1px solid #2c4353;background:#0b151f;border-radius:8px;padding:9px 10px;margin-top:8px;font-size:12px;display:flex;flex-direction:column;gap:5px}
+.nexo-diag-box.good{border-color:#3a8979;background:#0f2824}
+.nexo-diag-box.bad{border-color:#8a3d4d;background:#29131a}
+.nexo-confirm-box{border:1px solid #8a6c2d;background:#241c0e;border-radius:8px;padding:10px;margin-top:8px;display:flex;flex-direction:column;gap:7px;font-size:12px;color:#f5dfa8}
+.nexo-confirm-box input{background:#09121b;border:1px solid #594a28;color:#edf7fb;border-radius:6px;padding:6px 8px;font-size:12.5px}
 
 :root[data-theme="light"] body{background:#f2f5f9;color:#14202b}
 :root[data-theme="light"] header{background:#ffffffee;border-bottom-color:#d4dde6}
@@ -201,6 +256,7 @@
     const themeBtn = document.getElementById('themeToggle');
     if (themeBtn) themeBtn.textContent = theme === 'light' ? t('themeDark') : t('themeLight');
     renderAuthGate();
+    renderExchangeStatus();
   }
 
   function openCloudAuth() {
@@ -279,24 +335,215 @@
     renderExchangeStatus();
   }
 
+  async function authedApi(url, opts = {}) {
+    if (window.NexoCloud && typeof window.NexoCloud.api === 'function') {
+      return window.NexoCloud.api(url, opts);
+    }
+    try {
+      const res = await fetch(url, {
+        ...opts,
+        credentials: 'same-origin',
+        headers: {
+          ...CSRF_HEADER,
+          ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(opts.headers || {}),
+        },
+        body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+      });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    } catch {
+      return { ok: false, status: 0, data: { error: 'NETWORK_ERROR', message: 'Network error' } };
+    }
+  }
+
+  async function runAccountAction(kind) {
+    if (demoPanelBusy) return;
+    demoPanelBusy = true;
+    renderAccountDashboard();
+    try {
+      if (kind === 'diag') {
+        const r = await authedApi('/api/bot?action=bitget-diagnostics', { cache: 'no-store' });
+        lastDiag = r.data && typeof r.data === 'object' ? { ...r.data, httpStatus: r.status } : { ok: false, error: 'INVALID_RESPONSE', httpStatus: r.status };
+      } else if (kind === 'reconcile') {
+        const r = await authedApi('/api/bot?action=reconcile', { method: 'POST', body: {} });
+        lastRecon = r.data && typeof r.data === 'object' ? { ...r.data, httpStatus: r.status } : { ok: false, error: 'INVALID_RESPONSE', httpStatus: r.status };
+      } else if (kind === 'risk') {
+        const r = await authedApi('/api/bot?action=risk-diagnostics', { cache: 'no-store' });
+        lastRisk = r.data && typeof r.data === 'object' ? { ...r.data, httpStatus: r.status } : { ok: false, error: 'INVALID_RESPONSE', httpStatus: r.status };
+      } else if (kind === 'demo-test') {
+        const r = await authedApi('/api/bot?action=demo-order-test', {
+          method: 'POST',
+          body: {
+            confirm: true,
+            confirmText: demoTestConfirmText.trim(),
+            clientOid: `dt_${Date.now().toString(36)}`,
+          },
+        });
+        lastDemoTest = r.data && typeof r.data === 'object' ? { ...r.data, httpStatus: r.status } : { ok: false, error: 'INVALID_RESPONSE', httpStatus: r.status };
+        if (r.ok) {
+          demoTestOpen = false;
+          demoTestConfirmText = '';
+        }
+      }
+    } finally {
+      demoPanelBusy = false;
+      renderAccountDashboard();
+    }
+  }
+
+  function renderAccountDashboard() {
+    const panel = document.querySelector('#realAccount > .panel');
+    if (!panel) return;
+    let host = document.getElementById('nexoAccountHub');
+    if (!host) {
+      host = el('div', { id: 'nexoAccountHub' });
+      panel.append(host);
+    }
+    const paper = window.NexoCloud?.getPaperSummary?.() || null;
+    const isDemoMode = exchangeInfo.mode === 'bitget-demo';
+    const demoBal = lastDiag?.checks?.balance?.data || lastRecon?.exchangeBalance || null;
+    const canDemoTest = isDemoMode && authState.authenticated && !authState.authExpired48h;
+    const pickMsg = (obj) => (lang === 'en' ? obj?.messageEn || obj?.messageVi || obj?.message : obj?.messageVi || obj?.messageEn || obj?.message) || '';
+
+    const cards = el('div', { class: 'nexo-acct-grid' }, [
+      el('div', { class: 'nexo-acct-card' }, [
+        el('h3', {}, [el('span', { text: t('paperLabel') }), el('span', { class: 'nexo-mode-pill', text: 'PAPER' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('initialCap') }), el('b', { text: paper ? `${paper.base.toFixed(2)} USDT` : '—' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('cloudBal') }), el('b', { text: paper ? `${paper.cash.toFixed(2)} USDT` : '—' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: lang === 'en' ? 'Risk Lock' : 'Khóa rủi ro' }), el('b', { text: paper ? (paper.locked ? 'LOCKED' : 'CLEAR') : '—' })]),
+      ]),
+      el('div', { class: 'nexo-acct-card' }, [
+        el('h3', {}, [el('span', { text: t('demoLabel') }), el('span', { class: 'nexo-mode-pill demo', text: isDemoMode ? 'DEMO' : 'STANDBY' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: lang === 'en' ? 'API Flavor' : 'API' }), el('b', { text: String(lastDiag?.apiVersion || exchangeInfo.apiVersion || 'auto') })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('demoEquity') }), el('b', { text: demoBal ? `${Number(demoBal.equity || 0).toFixed(2)} USDT` : t('notConnected') })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('demoAvail') }), el('b', { text: demoBal ? `${Number(demoBal.available || 0).toFixed(2)} USDT` : '—' })]),
+      ]),
+      el('div', { class: 'nexo-acct-card' }, [
+        el('h3', {}, [el('span', { text: t('liveLabel') }), el('span', { class: 'nexo-mode-pill lock', text: 'OFF' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: 'LIVE_TRADING_ENABLED' }), el('b', { text: 'false' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: lang === 'en' ? 'Withdraw / Transfer' : 'Rút / Chuyển quỹ' }), el('b', { text: 'FORBIDDEN' })]),
+        el('div', { class: 'nexo-acct-kv' }, [el('span', { text: lang === 'en' ? 'Martingale' : 'Martingale' }), el('b', { text: 'OFF' })]),
+      ]),
+    ]);
+
+    const actions = el('div', { class: 'nexo-acct-actions' }, [
+      el('button', { class: 'btn', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: t('btnDiag'), onclick: () => runAccountAction('diag') }),
+      el('button', { class: 'btn', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: t('btnReconcile'), onclick: () => runAccountAction('reconcile') }),
+      el('button', { class: 'btn', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: t('btnRisk'), onclick: () => runAccountAction('risk') }),
+      el('button', {
+        class: 'btn',
+        type: 'button',
+        disabled: demoPanelBusy || !canDemoTest,
+        title: canDemoTest ? '' : t('demoTestDisabledPaper'),
+        text: t('btnDemoTest'),
+        onclick: () => {
+          demoTestOpen = !demoTestOpen;
+          renderAccountDashboard();
+        },
+      }),
+    ]);
+
+    const children = [
+      cards,
+      !authState.authenticated ? el('div', { class: 'nexo-diag-box' }, [el('span', { text: t('noAuthDiag') })]) : null,
+      actions,
+    ];
+
+    if (demoTestOpen && canDemoTest) {
+      const inp = el('input', {
+        type: 'text',
+        autocomplete: 'off',
+        placeholder: 'DEMO_TEST_ORDER',
+      });
+      inp.value = demoTestConfirmText;
+      inp.addEventListener('input', () => { demoTestConfirmText = inp.value; });
+      children.push(
+        el('div', { class: 'nexo-confirm-box' }, [
+          el('span', { text: t('demoTestConfirmLabel') }),
+          inp,
+          el('div', { class: 'nexo-acct-actions', style: 'margin:0' }, [
+            el('button', { class: 'btn primary', type: 'button', disabled: demoPanelBusy, text: t('demoTestRun'), onclick: () => runAccountAction('demo-test') }),
+            el('button', { class: 'btn', type: 'button', text: t('demoTestCancel'), onclick: () => { demoTestOpen = false; demoTestConfirmText = ''; renderAccountDashboard(); } }),
+          ]),
+        ])
+      );
+    }
+
+    if (lastDiag) {
+      children.push(
+        el('div', { class: `nexo-diag-box ${lastDiag.connected ? 'good' : 'bad'}` }, [
+          el('strong', { text: `${lang === 'en' ? 'Connectivity Diagnostics' : 'Chẩn đoán kết nối'} (${lastDiag.accountType || lastDiag.mode || '—'} · ${lastDiag.apiVersion || '—'})` }),
+          el('span', { text: pickMsg(lastDiag) || lastDiag.error || '—' }),
+          lastDiag.checks?.instrument?.data
+            ? el('span', { text: `Precision: minQty=${lastDiag.checks.instrument.data.minTradeNum} · qtyScale=${lastDiag.checks.instrument.data.tradeNumScale} · priceScale=${lastDiag.checks.instrument.data.priceScale} · maxLev=${lastDiag.checks.instrument.data.maxLeverage}x` })
+            : null,
+        ])
+      );
+    }
+
+    if (lastRecon) {
+      const fs = lastRecon.fillsSummary || {};
+      children.push(
+        el('div', { class: `nexo-diag-box ${lastRecon.synced ? 'good' : 'bad'}` }, [
+          el('strong', { text: `${lang === 'en' ? 'Reconciliation Preview (Read-Only)' : 'Xem trước đối soát (Chỉ đọc)'} · ${lastRecon.synced ? 'SYNCED' : 'MISMATCH'}` }),
+          el('span', { text: pickMsg(lastRecon) || lastRecon.error || '—' }),
+          el('span', { text: `Mismatch: ${lastRecon.mismatches?.length || 0} · Orphan: ${lastRecon.orphanPositions?.length || 0} · Duplicate: ${lastRecon.duplicateOrders?.length || 0} · Paper-only: ${lastRecon.paperOnlyPositions?.length || 0}` }),
+          el('span', { text: `Fills: ${fs.count || 0} · Fees: ${fs.totalFees || 0} · Funding: ${fs.totalFunding || 0} · Realized: ${fs.realizedPnl || 0}` }),
+        ])
+      );
+    }
+
+    if (lastRisk?.risk) {
+      const rk = lastRisk.risk;
+      const m = rk.metrics || {};
+      children.push(
+        el('div', { class: `nexo-diag-box ${rk.locked ? 'bad' : 'good'}` }, [
+          el('strong', { text: `${lang === 'en' ? 'Capital Protection Lock' : 'Khóa bảo vệ vốn'}: ${rk.triggerCode}` }),
+          el('span', { text: pickMsg(rk) }),
+          el('span', { text: `Base: ${m.base} · Cloud: ${m.cloudBalance} · BOT P/L: ${m.botNetPnl} · Limit: -${m.riskPct}% (-${m.lossLimitUsdt}) · Streak: ${m.lossStreak}` }),
+          el('span', { text: `Cron: ${lastRisk.cronReadiness?.endpoint || '/api/bot?action=tick'} · CRON_SECRET: ${lastRisk.cronReadiness?.cronSecretConfigured ? 'SET' : 'UNSET'} · Auto-Restart: OFF` }),
+          ...(rk.recoveryConditions || []).map((c) =>
+            el('span', { text: `[${c.met ? '✓' : '○'}] ${lang === 'en' ? c.messageEn : c.messageVi}` })
+          ),
+        ])
+      );
+    }
+
+    if (lastDemoTest) {
+      children.push(
+        el('div', { class: `nexo-diag-box ${lastDemoTest.ok ? 'good' : 'bad'}` }, [
+          el('strong', { text: lang === 'en' ? 'Min-Size Demo Test Result' : 'Kết quả thử lệnh Demo tối thiểu' }),
+          el('span', { text: pickMsg(lastDemoTest) || lastDemoTest.error || '—' }),
+        ])
+      );
+    }
+
+    host.replaceChildren(...children.filter(Boolean));
+  }
+
   function renderExchangeStatus() {
     const mount = document.getElementById('exchangeModeBanner');
     if (mount) {
+      const isDemo = exchangeInfo.mode === 'bitget-demo';
       mount.replaceChildren(
-        el('span', { class: 'nexo-mode-pill', text: `MODE: ${String(exchangeInfo.mode || 'paper').toUpperCase()}` }),
+        el('span', { class: 'nexo-mode-pill', text: 'PAPER' }),
+        el('span', { class: `nexo-mode-pill ${isDemo ? 'demo' : ''}`, text: isDemo ? `BITGET DEMO (${exchangeInfo.apiVersion || 'auto'})` : 'BITGET DEMO: STANDBY' }),
         el('span', { class: 'nexo-mode-pill lock', text: 'LIVE: LOCKED (OFF)' }),
-        el('span', { class: 'nexo-mode-pill', text: 'WITHDRAW: FORBIDDEN' }),
         el('span', {
-          text: exchangeInfo.mode === 'bitget-demo'
-            ? (exchangeInfo.configured ? 'Bitget Demo ready (server-side)' : 'Bitget Demo credentials missing')
-            : 'Local Paper Simulation active',
+          text: isDemo
+            ? (exchangeInfo.configured
+                ? (exchangeInfo.connected ? (lang === 'en' ? 'Bitget Demo authenticated' : 'Bitget Demo đã xác thực') : (lang === 'en' ? 'Bitget Demo configured (run diagnostics)' : 'Đã cấu hình Bitget Demo (chạy kiểm tra)'))
+                : (lang === 'en' ? 'Bitget Demo credentials missing' : 'Thiếu khóa Bitget Demo'))
+            : (lang === 'en' ? 'Local Paper Simulation active' : 'Chế độ mô phỏng PAPER đang bật'),
         })
       );
     }
     const acct = document.getElementById('realAccountStatus');
     if (acct) {
-      acct.textContent = `Adapter: ${String(exchangeInfo.mode || 'paper').toUpperCase()} · PAPER_ONLY = true · LIVE_TRADING_ENABLED = false · Smart Hedging: OFF`;
+      acct.textContent = `Adapter: ${String(exchangeInfo.mode || 'paper').toUpperCase()} (${exchangeInfo.apiVersion || 'paper'}) · PAPER_ONLY = true · LIVE_TRADING_ENABLED = false · Smart Hedging: OFF`;
     }
+    renderAccountDashboard();
   }
 
   function wireEmergencyStop() {
@@ -487,8 +734,9 @@
     applyDeepLinkTab();
     refreshStatus();
 
-    // Update gate smoothly whenever user logs in/out via Cloud modal
+    // Update gate smoothly whenever user logs in/out or Cloud sync updates balances
     window.addEventListener('nexo-auth-changed', refreshStatus);
+    window.addEventListener('nexo-cloud-state', renderAccountDashboard);
     const dot = document.getElementById('cloudSyncDot');
     if (dot && typeof MutationObserver !== 'undefined') {
       const mo = new MutationObserver(() => refreshStatus());

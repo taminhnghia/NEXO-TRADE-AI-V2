@@ -1,7 +1,7 @@
-export const APP_VERSION = '6.1.1';
+export const APP_VERSION = '6.2.0';
 export const BASELINE_VERSION = '5.8.4';
 
-// Hard safety invariants — live exchange execution is permanently OFF in V6.1.1.
+// Hard safety invariants — live exchange execution is permanently OFF in V6.2.0.
 export const PAPER_ONLY = true;
 export const LIVE_TRADING_ENABLED = false;
 export const EXECUTION_MODES = ['paper', 'bitget-demo', 'live'];
@@ -56,7 +56,7 @@ export function defaultStrategy() {
 
 export function defaultWorkspaceState(now = Date.now()) {
   return {
-    schemaVersion: '6.1.1',
+    schemaVersion: '6.2.0',
     base: 100,
     cash: 100,
     closed: 0,
@@ -180,6 +180,126 @@ export function computeBotExecutionHealth(bot, now = Date.now()) {
     tickAgeMs,
     staleThresholdMs,
     reason: null,
+  };
+}
+
+export function diagnoseCapitalProtectionLock(workspaceState, bot, now = Date.now()) {
+  const s = workspaceState && typeof workspaceState === 'object' ? workspaceState : {};
+  const locked = Boolean(s.locked);
+  const base = Number(s.base ?? 100);
+  const cloudBalance = Number(s.cash ?? base);
+  const riskPct = Number(s.strategy?.risk ?? 2);
+  const lossLimitUsdt = Number(((base * riskPct) / 100).toFixed(4));
+  const session = s.session;
+  const logs = Array.isArray(s.logs) ? s.logs : [];
+  const botLogs = logs.filter((l) => l && l.source === 'Bot' && (session == null || l.session === session));
+
+  let botNetPnl = 0;
+  const cyclePnl = new Map();
+  let lastTriggerLog = null;
+  for (const l of botLogs) {
+    const pl = Number(l.pl || 0);
+    if (Number.isFinite(pl)) {
+      botNetPnl += pl;
+      const cid = Number(l.cycle || 0);
+      cyclePnl.set(cid, (cyclePnl.get(cid) || 0) + pl);
+    }
+    if (!lastTriggerLog && /Hạn mức lỗ|Bảo vệ vốn|thua liên tiếp/i.test(String(l.event || ''))) {
+      lastTriggerLog = l;
+    }
+  }
+  botNetPnl = Number(botNetPnl.toFixed(6));
+
+  // Compute current consecutive losing BOT cycles (excluding open cycle).
+  const openBotCycle = s.positions?.Bot ? Number(s.positions.Bot.id || 0) : null;
+  const closedCycles = [...cyclePnl.entries()]
+    .filter(([cid]) => cid > 0 && cid !== openBotCycle)
+    .sort((a, b) => b[0] - a[0]);
+  let lossStreak = 0;
+  for (const [, pnl] of closedCycles) {
+    if (pnl < 0) lossStreak += 1;
+    else break;
+  }
+
+  const lossLimitBreached = base + botNetPnl <= base * (1 - riskPct / 100) + 1e-8;
+  const streakBreached = lossStreak >= 2;
+  const lastBotError = String(bot?.lastError || '');
+
+  let triggerCode = 'UNLOCKED';
+  let triggeredAt = null;
+  let messageVi = 'Không có khóa bảo vệ vốn đang kích hoạt.';
+  let messageEn = 'No capital protection lock is active.';
+
+  if (locked) {
+    if (lossLimitBreached || /Hạn mức lỗ/i.test(String(lastTriggerLog?.event || '')) || /giới hạn bảo vệ vốn/i.test(lastBotError)) {
+      triggerCode = 'SESSION_LOSS_LIMIT';
+      triggeredAt = lastTriggerLog?.ts ?? bot?.pausedAt ?? bot?.updatedAt ?? null;
+      messageVi = `Khóa bảo vệ vốn kích hoạt: Lỗ phiên BOT (${botNetPnl.toFixed(2)} USDT) chạm hạn mức rủi ro -${riskPct}% (-${lossLimitUsdt.toFixed(2)} USDT trên vốn ${base.toFixed(2)} USDT).`;
+      messageEn = `Capital protection lock active: BOT session loss (${botNetPnl.toFixed(2)} USDT) breached the -${riskPct}% risk limit (-${lossLimitUsdt.toFixed(2)} USDT on ${base.toFixed(2)} USDT base).`;
+    } else if (streakBreached || /thua liên tiếp/i.test(lastBotError)) {
+      triggerCode = 'CONSECUTIVE_LOSS_STREAK';
+      triggeredAt = lastTriggerLog?.ts ?? bot?.pausedAt ?? bot?.updatedAt ?? null;
+      messageVi = `Khóa bảo vệ vốn kích hoạt: ${lossStreak} chu kỳ BOT thua liên tiếp (ngưỡng tối đa 2).`;
+      messageEn = `Capital protection lock active: ${lossStreak} consecutive losing BOT cycles (max threshold: 2).`;
+    } else {
+      triggerCode = 'MANUAL_OR_UNKNOWN_LOCK';
+      triggeredAt = lastTriggerLog?.ts ?? bot?.pausedAt ?? bot?.updatedAt ?? null;
+      messageVi = 'Khóa bảo vệ vốn đang bật từ trạng thái đã lưu trên Neon. Hệ thống không tự mở khóa.';
+      messageEn = 'Capital protection lock is active from saved Neon state. System will not auto-unlock.';
+    }
+  }
+
+  const recoveryConditions = locked
+    ? [
+        {
+          code: 'REVIEW_LOSS_LOG',
+          met: false,
+          messageVi: 'Kiểm tra nhật ký giao dịch và xác nhận nguyên nhân gây chạm khóa rủi ro.',
+          messageEn: 'Review transaction history and confirm the root cause of the risk trigger.',
+        },
+        {
+          code: 'VERIFY_NO_UNKNOWN_ORDERS',
+          met: true,
+          messageVi: 'Đảm bảo không còn lệnh UNKNOWN hoặc vị thế lệch khi đối soát.',
+          messageEn: 'Confirm zero UNKNOWN orders or unresolved reconciliation mismatches.',
+        },
+        {
+          code: 'CHECK_AUTH_48H',
+          met: true,
+          messageVi: 'Xác thực lại trong vòng 48 giờ trước khi chủ động mở lại BOT.',
+          messageEn: 'Ensure verified login is within the 48-hour window before manually resuming BOT.',
+        },
+        {
+          code: 'MANUAL_OPERATOR_APPROVAL',
+          met: false,
+          messageVi: 'Mở khóa rủi ro & khởi động lại BOT chỉ được phép thực hiện thủ công (không tự mở).',
+          messageEn: 'Unlocking risk protection and restarting BOT requires explicit manual approval.',
+        },
+      ]
+    : [];
+
+  return {
+    locked,
+    triggerCode,
+    triggeredAt,
+    autoCleared: false,
+    autoRestart: false,
+    metrics: {
+      base: Number(base.toFixed(2)),
+      cloudBalance: Number(cloudBalance.toFixed(2)),
+      botNetPnl: Number(botNetPnl.toFixed(2)),
+      riskPct,
+      lossLimitUsdt,
+      lossStreak,
+      openBotPosition: Boolean(s.positions?.Bot),
+      openManualPosition: Boolean(s.positions?.['Thủ công']),
+      targetHit: Boolean(s.targetHit),
+    },
+    lastBotError: bot?.lastError || null,
+    recoveryConditions,
+    messageVi,
+    messageEn,
+    checkedAt: now,
   };
 }
 

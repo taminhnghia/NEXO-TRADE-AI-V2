@@ -1679,18 +1679,24 @@ export function createStorage(options = {}) {
         sql`UPDATE nexo.auth_rate_limits
             SET hits_json = COALESCE((
                   SELECT jsonb_agg(v ORDER BY v)
-                  FROM jsonb_array_elements_text(hits_json) AS t(v_txt)
-                  CROSS JOIN LATERAL (SELECT v_txt::bigint AS v) s
-                  WHERE v > ${cutoff}
-                ), '[]'::jsonb) || to_jsonb(${safeNow}::bigint),
+                  FROM jsonb_array_elements_text(
+                    CASE WHEN jsonb_typeof(hits_json) = 'array' THEN hits_json ELSE '[]'::jsonb END
+                  ) AS t(v_txt)
+                  CROSS JOIN LATERAL (
+                    SELECT CASE WHEN v_txt ~ '^[0-9]+$' THEN v_txt::bigint ELSE NULL END AS v
+                  ) s
+                  WHERE v IS NOT NULL AND v > ${cutoff}
+                ), '[]'::jsonb) || jsonb_build_array(${safeNow}::bigint),
                 window_ms = ${safeWindow},
                 max_hits = ${safeMax},
                 updated_at = ${safeNow}
             WHERE bucket_key = ${safeKey}
               AND (
                 SELECT count(*)
-                FROM jsonb_array_elements_text(hits_json) AS t(v_txt)
-                WHERE v_txt::bigint > ${cutoff}
+                FROM jsonb_array_elements_text(
+                  CASE WHEN jsonb_typeof(hits_json) = 'array' THEN hits_json ELSE '[]'::jsonb END
+                ) AS t(v_txt)
+                WHERE v_txt ~ '^[0-9]+$' AND v_txt::bigint > ${cutoff}
               ) < ${safeMax}
             RETURNING hits_json`,
         sql`SELECT hits_json FROM nexo.auth_rate_limits WHERE bucket_key = ${safeKey} LIMIT 1`,

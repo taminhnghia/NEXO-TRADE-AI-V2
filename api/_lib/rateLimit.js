@@ -93,7 +93,26 @@ export async function checkDistributedRateLimit(
   const ip = getClientIp(req);
   const key = `${String(action || 'default')}:${ip}`.slice(0, 160);
   if (storage && typeof storage.consumeRateLimit === 'function') {
-    return storage.consumeRateLimit({ key, max, windowMs, now });
+    try {
+      return await storage.consumeRateLimit({ key, max, windowMs, now });
+    } catch (err) {
+      const pgCode = typeof err?.code === 'string' ? err.code : '';
+      // Keep brute-force protection active via in-memory fallback when Neon table/query fails (e.g., 42P01).
+      console.warn('[NEXO RATE_LIMIT_FALLBACK]', {
+        action: String(action || 'default').slice(0, 40),
+        pgCode: /^[A-Z0-9]{2,16}$/i.test(pgCode) ? pgCode : 'DB_ERROR',
+      });
+      const fallback =
+        fallbackLimiter && typeof fallbackLimiter.check === 'function'
+          ? fallbackLimiter.check(req, action, { max, windowMs, now })
+          : checkRateLimit(key, { max, windowMs, now });
+      return {
+        ...fallback,
+        distributed: false,
+        degraded: true,
+        fallbackReason: /^[A-Z0-9]{2,16}$/i.test(pgCode) ? pgCode : 'DB_ERROR',
+      };
+    }
   }
   if (fallbackLimiter && typeof fallbackLimiter.check === 'function') {
     return fallbackLimiter.check(req, action, { max, windowMs, now });

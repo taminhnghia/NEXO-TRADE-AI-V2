@@ -4,6 +4,7 @@ import {
   LIVE_TRADING_ENABLED,
   PAPER_ONLY,
   computeBotExecutionHealth,
+  diagnoseCapitalProtectionLock,
 } from './_lib/constants.js';
 import { createExecutionRouter } from './_lib/execution.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
@@ -31,6 +32,10 @@ export function createBotHandler(deps = {}) {
           mode: status.mode,
           resolvedMode: status.resolvedMode,
           configured: Boolean(status.configured),
+          apiVersion: status.apiVersion || null,
+          accountType: status.accountType || null,
+          connected: Boolean(status.lastConnectedAt),
+          lastConnectedAt: status.lastConnectedAt || null,
           demoHeader: status.demoHeader || null,
           withdrawalAllowed: false,
           liveTradingEnabled: false,
@@ -74,16 +79,72 @@ export function createBotHandler(deps = {}) {
         });
       }
 
+      // GET /api/bot?action=bitget-diagnostics — Authenticated read-only connectivity check (zero secrets, no orders)
+      if (req.method === 'GET' && action === 'bitget-diagnostics') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const ws = await storage.getWorkspace();
+        const symbol = String(req?.query?.symbol || ws.state.pair || 'ZECUSDT').toUpperCase();
+        const diag = await executionRouter.getDiagnostics({ symbol, now });
+        return sendJson(res, 200, {
+          ...diag,
+          version: APP_VERSION,
+          paperOnly: PAPER_ONLY,
+          liveTradingEnabled: LIVE_TRADING_ENABLED,
+          serverNow: now,
+        });
+      }
+
+      // GET /api/bot?action=risk-diagnostics — Read-only capital protection lock diagnosis & cron readiness
+      if (req.method === 'GET' && action === 'risk-diagnostics') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const [ws, bot] = await Promise.all([storage.getWorkspace(), storage.getBotLock()]);
+        const risk = diagnoseCapitalProtectionLock(ws.state, bot, now);
+        const executionHealth = computeBotExecutionHealth(bot, now);
+        const unknownOrders =
+          typeof storage.listUnknownOrders === 'function'
+            ? await storage.listUnknownOrders({ mode: executionRouter.mode === 'bitget-demo' ? 'bitget-demo' : null, limit: 20 })
+            : [];
+        if (risk.locked) {
+          const condUnknown = risk.recoveryConditions.find((c) => c.code === 'VERIFY_NO_UNKNOWN_ORDERS');
+          if (condUnknown) condUnknown.met = unknownOrders.length === 0;
+          const condAuth = risk.recoveryConditions.find((c) => c.code === 'CHECK_AUTH_48H');
+          if (condAuth) condAuth.met = !authCheck.meta.authExpired48h;
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          version: APP_VERSION,
+          risk,
+          unknownOrderCount: unknownOrders.length,
+          bot,
+          executionHealth,
+          cronReadiness: {
+            runtimeMode: storageInfo.runtimeMode,
+            endpoint: '/api/bot?action=tick',
+            cronSecretConfigured: Boolean((process.env.CRON_SECRET || '').trim()),
+            staleThresholdMs: executionHealth.staleThresholdMs,
+            lastServerTickAt: executionHealth.lastServerTickAt,
+            autoRestart: false,
+          },
+          auth: authCheck.meta,
+          paperOnly: PAPER_ONLY,
+          liveTradingEnabled: LIVE_TRADING_ENABLED,
+          serverNow: now,
+        });
+      }
+
       // GET /api/bot — Status, lock metadata, and server execution health (allowed after 48h)
       if (req.method === 'GET' && action !== 'tick') {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
-        const bot = await storage.getBotLock();
+        const [bot, ws] = await Promise.all([storage.getBotLock(), storage.getWorkspace()]);
         return sendJson(res, 200, {
           ok: true,
           version: APP_VERSION,
           bot,
           executionHealth: computeBotExecutionHealth(bot, now),
+          risk: diagnoseCapitalProtectionLock(ws.state, bot, now),
           runtimeMode: storageInfo.runtimeMode,
           paperOnly: PAPER_ONLY,
           liveTradingEnabled: LIVE_TRADING_ENABLED,
@@ -114,7 +175,7 @@ export function createBotHandler(deps = {}) {
         return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', message: 'Phương thức không được hỗ trợ.' });
       }
 
-      // POST /api/bot?action=reconcile — Reconcile local workspace against exchange adapter (no real orders sent)
+      // POST /api/bot?action=reconcile — Read-only reconciliation preview against exchange adapter
       if (req.method === 'POST' && action === 'reconcile') {
         const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
         if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
@@ -124,17 +185,58 @@ export function createBotHandler(deps = {}) {
         const recCount = report.recovery?.recovered || 0;
         const mismatchCount = Array.isArray(report.mismatches) ? report.mismatches.length : 0;
         const unknownCount = Array.isArray(report.unknownOrders) ? report.unknownOrders.length : 0;
-        if ((recCount > 0 || mismatchCount > 0 || unknownCount > 0) && typeof storage.appendLog === 'function') {
+        const orphanCount = Array.isArray(report.orphanPositions) ? report.orphanPositions.length : 0;
+        const dupCount = Array.isArray(report.duplicateOrders) ? report.duplicateOrders.length : 0;
+        if ((recCount > 0 || mismatchCount > 0 || unknownCount > 0 || orphanCount > 0 || dupCount > 0) && typeof storage.appendLog === 'function') {
           await storage.appendLog(
             'RECONCILE',
             report.synced ? 'Đối soát & khôi phục lệnh thành công' : 'Phát hiện lệch đối soát sàn',
-            `${symbol} · khôi phục=${recCount} · lệch=${mismatchCount} · unknown=${unknownCount}`,
+            `${symbol} · khôi phục=${recCount} · lệch=${mismatchCount} · mồ côi=${orphanCount} · trùng=${dupCount} · unknown=${unknownCount}`,
             report.synced ? 'good' : 'bad',
             now
           ).catch(() => {});
         }
         return sendJson(res, 200, {
           ...report,
+          version: APP_VERSION,
+          paperOnly: PAPER_ONLY,
+          liveTradingEnabled: LIVE_TRADING_ENABLED,
+          serverNow: now,
+        });
+      }
+
+      // POST /api/bot?action=demo-order-test — Explicitly confirmed minimum-size Demo order lifecycle test (<48h auth required)
+      if (req.method === 'POST' && action === 'demo-order-test') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const ws = await storage.getWorkspace();
+        const symbol = String(body.symbol || ws.state.pair || 'ZECUSDT').toUpperCase();
+        const testRes = await executionRouter.runMinSizeDemoTest({
+          symbol,
+          side: body.side === 'sell' || body.side === -1 ? 'sell' : 'buy',
+          leverage: Number(body.leverage ?? ws.state.strategy?.lev ?? 5),
+          marginMode: body.marginMode === 'cross' ? 'cross' : 'isolated',
+          stopLoss: body.stopLoss != null ? Number(body.stopLoss) : null,
+          takeProfit: body.takeProfit != null ? Number(body.takeProfit) : null,
+          refPrice: body.refPrice != null ? Number(body.refPrice) : (ws.state.botMeta?.lastPrice || null),
+          confirm: body.confirm === true,
+          confirmText: typeof body.confirmText === 'string' ? body.confirmText : '',
+          clientOid: typeof body.clientOid === 'string' ? body.clientOid : null,
+          workspaceState: ws.state,
+          now,
+        });
+        if (typeof storage.appendLog === 'function' && testRes.error !== 'EXPLICIT_CONFIRMATION_REQUIRED') {
+          await storage.appendLog(
+            'DEMO_TEST',
+            testRes.ok ? 'Hoàn tất thử lệnh Demo tối thiểu' : 'Thử lệnh Demo tối thiểu chưa hoàn tất',
+            `${symbol} · ${testRes.error || testRes.entryClientOid || 'ok'}`,
+            testRes.ok ? 'good' : 'bad',
+            now
+          ).catch(() => {});
+        }
+        return sendJson(res, testRes.ok ? 200 : (testRes.status || 400), {
+          ...testRes,
+          version: APP_VERSION,
           paperOnly: PAPER_ONLY,
           liveTradingEnabled: LIVE_TRADING_ENABLED,
           serverNow: now,

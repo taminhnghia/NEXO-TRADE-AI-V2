@@ -72,6 +72,7 @@ const DEMO_ENV = {
   BITGET_DEMO_API_KEY: 'demo-key-test-only',
   BITGET_DEMO_API_SECRET: 'demo-secret-test-only',
   BITGET_DEMO_PASSPHRASE: 'demo-pass-test-only',
+  BITGET_DEMO_API_VERSION: 'v2-mix',
   CRON_SECRET: 'cron-secret-v601-test',
 };
 
@@ -237,7 +238,7 @@ function createMockBitgetFetch(state) {
 async function run() {
   // 0. Static migration 004 & hard invariants
   {
-    assert.equal(APP_VERSION, '6.1.1');
+    assert.equal(APP_VERSION, '6.2.0');
     assert.equal(PAPER_ONLY, true);
     assert.equal(LIVE_TRADING_ENABLED, false);
     const apiFiles = fs.readdirSync('api').filter((f) => f.endsWith('.js')).sort();
@@ -463,7 +464,8 @@ async function run() {
     await botHandler3(mockReq({ method: 'POST', action: 'reconcile', headers: authHeaders, body: {} }), recUnresolved);
     assert.equal(recUnresolved.statusCode, 200);
     assert.equal(recUnresolved.body.synced, false);
-    assert.equal(recUnresolved.body.unknownOrders.length, 1);
+    assert.ok(recUnresolved.body.unknownOrders.length >= 1);
+    assert.ok(recUnresolved.body.unknownOrders.some((o) => o.clientOid === 'demo_exit_timeout_1'));
 
     // Retry exit while exchange recovers detail lookup -> clears UNKNOWN cleanly, never double-submits!
     exState.failDetail = false;

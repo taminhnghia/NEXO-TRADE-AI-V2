@@ -66,11 +66,11 @@ function extractCookieValue(setCookieHeader, name = 'nexo_session') {
 
 async function run() {
   // 0. Hard safety & unified V6.1.1 version invariants
-  assert.equal(APP_VERSION, '6.1.1');
+  assert.equal(APP_VERSION, '6.2.0');
   assert.equal(PAPER_ONLY, true);
   assert.equal(LIVE_TRADING_ENABLED, false);
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  assert.equal(pkg.version, '6.1.1');
+  assert.equal(pkg.version, '6.2.0');
   const apiFiles = fs.readdirSync('api').filter((f) => f.endsWith('.js'));
   assert.deepEqual(apiFiles.sort(), ['auth.js', 'bot.js', 'db-health.js', 'sync.js']);
 
@@ -150,7 +150,7 @@ async function run() {
       assert.equal(rPath.body.ok, true);
       assert.equal(rPath.body.authenticated, true);
       assert.equal(rPath.body.hasEnvPasscode, true);
-      assert.equal(rPath.body.appVersion, '6.1.1');
+      assert.equal(rPath.body.appVersion, '6.2.0');
       assert.equal(rPath.body.authExpired48h, false);
       assert.equal(rPath.body.canOpenNewOrders, true);
       assert.ok(rPath.body.token && typeof rPath.body.token === 'string');
@@ -177,7 +177,7 @@ async function run() {
       assert.equal(rQuery.statusCode, 200);
       assert.equal(rQuery.body.ok, true);
       assert.equal(rQuery.body.authenticated, true);
-      assert.equal(rQuery.body.appVersion, '6.1.1');
+      assert.equal(rQuery.body.appVersion, '6.2.0');
       assert.notEqual(rQuery.body.sessionId, session1Id);
     }
 
@@ -195,7 +195,7 @@ async function run() {
       assert.equal(rCookie.statusCode, 200);
       assert.equal(rCookie.body.authenticated, true);
       assert.equal(rCookie.body.sessionId, session1Id);
-      assert.equal(rCookie.body.appVersion, '6.1.1');
+      assert.equal(rCookie.body.appVersion, '6.2.0');
 
       const rBearer = mockRes();
       await authHandler(
@@ -342,10 +342,148 @@ async function run() {
     else process.env.ADMIN_PASSCODE = prevPasscode;
   }
 
+  // 8b. P0 Production Login HTTP 500 regressions: structured JSON, correlationId, rate-limit fallback, non-fatal audit/list
+  {
+    const prevP = process.env.ADMIN_PASSCODE;
+    const p0Secret = 'NexoP0Test!2027';
+    process.env.ADMIN_PASSCODE = p0Secret;
+    try {
+      // (a) Missing nexo.auth_rate_limits (PG 42P01) must fall back to instance limiter, return 200 OK JSON + X-Nexo-Request-Id, and still enforce 429
+      const baseStorage = createStorage({ inMemory: true, runtimeMode: 'SERVER_IN_PROCESS' });
+      await baseStorage.init();
+      const missingRlStorage = {
+        ...baseStorage,
+        async consumeRateLimit() {
+          const e = new Error('relation "nexo.auth_rate_limits" does not exist');
+          e.code = '42P01';
+          throw e;
+        },
+      };
+      const rlHandler = createAuthHandler({ storage: missingRlStorage, now });
+
+      // Desktop UA fresh login
+      const rDesk = mockRes();
+      await rlHandler(
+        mockReq({
+          method: 'POST',
+          url: '/api/auth/login',
+          headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0', 'x-forwarded-for': '203.0.113.10' },
+          body: { email: 'owner@nexotrade.local', password: p0Secret },
+        }),
+        rDesk
+      );
+      assert.equal(rDesk.statusCode, 200);
+      assert.equal(rDesk.body.ok, true);
+      assert.equal(rDesk.body.authenticated, true);
+      assert.equal(rDesk.body.rateLimitMode, 'instance-fallback');
+      assert.match(String(rDesk.body.correlationId || ''), /^[a-f0-9]{12}$/);
+      assert.equal(rDesk.getHeader('x-nexo-request-id'), rDesk.body.correlationId);
+      assert.ok(extractCookieValue(rDesk.getHeader('set-cookie')));
+
+      // Mobile UA fresh login
+      const rMob = mockRes();
+      await rlHandler(
+        mockReq({
+          method: 'POST',
+          url: '/api/auth/login',
+          headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1', 'x-forwarded-for': '203.0.113.11' },
+          body: { email: 'owner@nexotrade.local', password: p0Secret },
+        }),
+        rMob
+      );
+      assert.equal(rMob.statusCode, 200);
+      assert.equal(rMob.body.ok, true);
+      assert.equal(rMob.body.authenticated, true);
+      assert.ok(extractCookieValue(rMob.getHeader('set-cookie')));
+
+      // Brute-force still triggers 429 RATE_LIMITED under fallback limiter (max 8 attempts per IP window)
+      let hit429 = false;
+      for (let i = 0; i < 10; i += 1) {
+        const rr = mockRes();
+        await rlHandler(
+          mockReq({
+            method: 'POST',
+            url: '/api/auth/login',
+            headers: { 'x-forwarded-for': '203.0.113.10' },
+            body: { email: 'owner@nexotrade.local', password: 'wrong' },
+          }),
+          rr
+        );
+        if (rr.statusCode === 429) {
+          assert.equal(rr.body.ok, false);
+          assert.equal(rr.body.error, 'RATE_LIMITED');
+          assert.ok(rr.body.correlationId);
+          hit429 = true;
+          break;
+        }
+      }
+      assert.equal(hit429, true, 'Fallback rate limiter must still enforce 429 after 8 attempts');
+
+      // (b) Unexpected DB error in createSession returns structured JSON (no HTML 500, no secret leak)
+      const failCreateStorage = {
+        ...baseStorage,
+        async createSession() {
+          const e = new Error(`DB crash with secret ${p0Secret} postgres://user:pass@host/db`);
+          e.code = '22P02';
+          throw e;
+        },
+      };
+      const failHandler = createAuthHandler({ storage: failCreateStorage, now });
+      const rDbErr = mockRes();
+      await failHandler(
+        mockReq({
+          method: 'POST',
+          url: '/api/auth/login',
+          headers: { 'x-forwarded-for': '203.0.113.22' },
+          body: { email: 'owner@nexotrade.local', password: p0Secret },
+        }),
+        rDbErr
+      );
+      assert.equal(rDbErr.statusCode, 500);
+      assert.equal(rDbErr.body.ok, false);
+      assert.equal(rDbErr.body.error, 'DB_CONSTRAINT_ERROR');
+      assert.equal(rDbErr.body.stage, 'create_session');
+      assert.match(String(rDbErr.body.correlationId || ''), /^[a-f0-9]{12}$/);
+      assert.equal(rDbErr.getHeader('x-nexo-request-id'), rDbErr.body.correlationId);
+      const serializedErr = JSON.stringify(rDbErr.body);
+      assert.equal(serializedErr.includes(p0Secret), false, 'Error JSON must never leak passcode');
+      assert.equal(serializedErr.includes('postgres://'), false, 'Error JSON must never leak DB URL');
+
+      // (c) Non-fatal appendLog & listSessions failures after createSession still return 200 OK JSON with valid token & cookie
+      const flakyPostStorage = {
+        ...baseStorage,
+        async appendLog() { throw new Error('audit log insert failed'); },
+        async listSessions() { throw new Error('listSessions transient timeout'); },
+      };
+      const flakyHandler = createAuthHandler({ storage: flakyPostStorage, now });
+      const rFlaky = mockRes();
+      await flakyHandler(
+        mockReq({
+          method: 'POST',
+          url: '/api/auth/login',
+          headers: { 'x-forwarded-for': '203.0.113.33' },
+          body: { email: 'owner@nexotrade.local', password: p0Secret },
+        }),
+        rFlaky
+      );
+      assert.equal(rFlaky.statusCode, 200);
+      assert.equal(rFlaky.body.ok, true);
+      assert.equal(rFlaky.body.authenticated, true);
+      assert.ok(rFlaky.body.token);
+      assert.equal(extractCookieValue(rFlaky.getHeader('set-cookie')), rFlaky.body.token);
+      assert.equal(Array.isArray(rFlaky.body.sessions), true);
+      assert.equal(rFlaky.body.sessions.length, 1);
+      assert.equal(rFlaky.body.sessions[0].sessionId, rFlaky.body.sessionId);
+    } finally {
+      if (prevP === undefined) delete process.env.ADMIN_PASSCODE;
+      else process.env.ADMIN_PASSCODE = prevP;
+    }
+  }
+
   // 9. Frontend public/cloud-sync.js + public/index.html regression checks
   const cloudSync = fs.readFileSync('public/cloud-sync.js', 'utf8');
   assert.equal(/V5\.9\.3/.test(cloudSync), false, 'public/cloud-sync.js must not contain stale V5.9.3 labels');
-  assert.ok(cloudSync.includes('V6.1.1'), 'public/cloud-sync.js must display V6.1.1');
+  assert.ok(cloudSync.includes('V6.2.0'), 'public/cloud-sync.js must display V6.2.0');
   assert.ok(cloudSync.includes('authSubmitting'), 'Must guard against concurrent login submissions');
   assert.ok(cloudSync.includes('draftPassword') && cloudSync.includes('draftReauthPassword'), 'Must preserve typed drafts across renders');
   assert.ok(cloudSync.includes('skipAuth: true'), 'Login/setup/reauth must bypass stale in-memory bearerToken');
@@ -358,11 +496,11 @@ async function run() {
   assert.equal(/new Function\b/.test(cloudSync), false, 'cloud-sync.js must contain zero new Function');
 
   const html = fs.readFileSync('public/index.html', 'utf8');
-  assert.ok(html.includes('<title>NEXO Trade AI V6.1.1 — Trading Terminal (Paper Only)</title>'));
-  assert.match(html, /id="appVersionBadge"[^>]*>V6\.1\.1/);
+  assert.ok(html.includes('<title>NEXO Trade AI V6.2.0 — Trading Terminal (Paper & Bitget Demo)</title>'));
+  assert.match(html, /id="appVersionBadge"[^>]*>V6\.2\.0/);
   assert.ok(html.includes('data-nexo-auth="locked"'));
-  assert.ok(html.includes('cloud-sync.js?v=6.1.1'));
-  assert.equal(/\?v=6\.0\.0/.test(html), false, 'No stale ?v=6.0.0 script refs in index.html');
+  assert.ok(html.includes('cloud-sync.js?v=6.2.0'));
+  assert.equal(/\?v=6\.0\.0|\?v=6\.1\.1/.test(html), false, 'No stale script version refs in index.html');
   assert.match(html, /<canvas id="fChart" aria-label="[^"]+"><\/canvas>/);
 
   console.log('V6.1.1 AUTHENTICATION HOTFIX REGRESSION TESTS PASSED');

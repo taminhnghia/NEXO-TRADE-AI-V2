@@ -38,7 +38,7 @@ function mockRes() {
 }
 
 // 1. Hard safety invariants & strict 4 Vercel serverless functions
-assert.equal(APP_VERSION, '6.1.1');
+assert.equal(APP_VERSION, '6.2.0');
 assert.equal(PAPER_ONLY, true);
 assert.equal(LIVE_TRADING_ENABLED, false);
 assert.equal(resolveExecutionMode({ EXECUTION_MODE: 'live' }), 'paper');
@@ -58,6 +58,7 @@ const fakeEnv = {
   BITGET_DEMO_API_KEY: 'demo-key-placeholder',
   BITGET_DEMO_API_SECRET: 'demo-secret-placeholder',
   BITGET_DEMO_PASSPHRASE: 'demo-pass-placeholder',
+  BITGET_DEMO_API_VERSION: 'v2-mix',
 };
 const sig = buildBitgetSignature({
   timestamp: '1700000000000',
@@ -127,10 +128,10 @@ assert.equal(closed.reduceOnly, true);
 assert.equal(capturedCalls.at(-1).body.reduceOnly, 'YES');
 assert.equal(capturedCalls.at(-1).body.side, 'sell');
 
-// Reconciliation catches mismatch between local state (qty 1) and exchange (qty 2.5)
+// Reconciliation catches mismatch between local Bitget Demo state (qty 1) and exchange (qty 2.5)
 const wsState = defaultWorkspaceState(1700000000000);
 wsState.pair = 'ZECUSDT';
-wsState.positions.Bot = { source: 'Bot', side: 1, qty: 1, entry: 40, margin: 8, cfg: { lev: 5 } };
+wsState.positions.Bot = { source: 'Bot', side: 1, qty: 1, entry: 40, margin: 8, cfg: { lev: 5 }, execution: { mode: 'bitget-demo' } };
 const rec = await reconcileExchangeState({ adapter: demoAdapter, workspaceState: wsState, symbol: 'ZECUSDT', now: 1700000000000 });
 assert.equal(rec.synced, false);
 assert.equal(rec.mismatches.length, 1);
@@ -307,13 +308,13 @@ assert.ok(mobilePos.top >= 12 && mobilePos.top + 96 <= 256);
 
 // 8. UI Acceptance Hotfix & security checks on HTML / JS
 const html = fs.readFileSync('public/index.html', 'utf8');
-assert.match(html, /id="appVersionBadge"[^>]*>V6\.1\.1/, 'Version badge must display V6.1.1');
+assert.match(html, /id="appVersionBadge"[^>]*>V6\.2\.0/, 'Version badge must display V6.2.0');
 assert.match(html, /<canvas id="fChart" aria-label="[^"]+"><\/canvas>/, 'Native title attribute must be removed from #fChart');
 assert.ok(html.includes('id="emergencyStopBtn"'), 'Emergency Stop must be visible in terminal rail');
 assert.ok(html.includes('id="strategyLabPage"'), 'Strategy Lab page must be mounted');
 assert.ok(html.includes('id="nexoAuthGate"'), 'Auth gate banner must be mounted');
 assert.ok(html.includes('id="langToggle"') && html.includes('id="themeToggle"'), 'VI/EN and theme toggles must exist');
-assert.ok(html.includes('strategy-lab.js?v=6.1.1') && html.includes('ui-terminal.js?v=6.1.1'));
+assert.ok(html.includes('strategy-lab.js?v=6.2.0') && html.includes('ui-terminal.js?v=6.2.0'));
 
 const uiSrc = fs.readFileSync('public/ui-terminal.js', 'utf8');
 for (const [name, src] of [['ui-terminal.js', uiSrc], ['chart-trading.js', ctSrc]]) {
