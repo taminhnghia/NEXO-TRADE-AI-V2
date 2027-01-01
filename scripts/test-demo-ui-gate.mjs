@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 let mode='bitget-demo', session='s1', balance=0, authenticated=true, overviewCalls=0, clock=Date.now(), fail=false;
 const data=()=>({authenticated:true,activeMode:mode,balanceStatus:balance>0?'available':'zero_or_unavailable',balance:{available:balance},symbols:[{symbol:'BTCUSDT',status:'supported'},{symbol:'ZECUSDT',status:'unsupported'},{symbol:'SOLUSDT',status:'unknown'}]});
-const window={dispatchEvent(){},NexoCloud:{api:async()=>{overviewCalls++;return fail?{ok:false}:{ok:true,data:data()};}}};
+const window={dispatchEvent(){},NexoCloud:{api:async(url)=>{if(url.includes('mode-status'))return {ok:true,data:{ok:true,supported:false}};overviewCalls++;return fail?{ok:false}:{ok:true,data:data()};}}};
 const document={readyState:'loading',addEventListener(){},getElementById(){return null;},querySelector(){return null;}};
 const fetch=async url=>({ok:true,json:async()=>url.includes('/auth')?{authenticated,sessionId:session}:{exchange:{mode,configured:true}}});
 vm.runInNewContext(readFileSync(new URL('../public/ui-terminal.js',import.meta.url),'utf8'),{window,document,fetch,Date:{now:()=>clock},Event:class{},localStorage:{getItem(){return null;}}});
