@@ -27,7 +27,7 @@
       authExpired: 'Phiên xác thực quá 48h — chỉ cho phép quản lý đóng lệnh & Emergency Stop.',
       authBtn: 'Đăng nhập / Cloud',
       acctTitle: 'Tách biệt tài khoản · Paper / Bitget Demo / Live',
-      paperLabel: 'PAPER (Mô phỏng Cloud)',
+      paperLabel: 'Sổ mô phỏng Cloud',
       demoLabel: 'BITGET DEMO (Sàn thử nghiệm)',
       liveLabel: 'LIVE (Khóa cứng)',
       btnDiag: 'Kiểm tra kết nối Demo',
@@ -80,7 +80,7 @@
       authExpired: '48h re-auth expired — protective closes & Emergency Stop remain enabled.',
       authBtn: 'Sign In / Cloud',
       acctTitle: 'Account Separation · Paper / Bitget Demo / Live',
-      paperLabel: 'PAPER (Cloud Simulation)',
+      paperLabel: 'Cloud simulation ledger',
       demoLabel: 'BITGET DEMO (Exchange Sandbox)',
       liveLabel: 'LIVE (Hard Locked)',
       btnDiag: 'Check Demo Connectivity',
@@ -121,6 +121,8 @@
   let authState = { checked: false, authenticated: false, authExpired48h: false };
   let exchangeInfo = { mode: 'paper', configured: true, apiVersion: 'paper', accountType: 'PAPER', connected: false, paperOnly: true, liveTradingEnabled: false };
   let lastDiag = null;
+  let demoOverview = null;
+  let exchangeChecked = false;
   let lastRecon = null;
   let lastRisk = null;
   let lastDemoTest = null;
@@ -328,9 +330,10 @@
       const exRes = await fetch('/api/bot?action=exchange-status', { cache: 'no-store' });
       if (exRes.ok) {
         const exData = await exRes.json();
-        if (exData?.exchange) exchangeInfo = exData.exchange;
+        if (exData?.exchange) { exchangeInfo = exData.exchange; exchangeChecked = true; }
       }
     } catch {}
+    if (!authState.authenticated) { demoOverview = null; lastDiag = null; lastRecon = null; }
     renderAuthGate();
     renderExchangeStatus();
   }
@@ -362,7 +365,10 @@
     demoPanelBusy = true;
     renderAccountDashboard();
     try {
-      if (kind === 'diag') {
+      if (kind === 'overview') {
+        const r = await authedApi('/api/bot?action=demo-overview', { cache: 'no-store' });
+        demoOverview = r.data && typeof r.data === 'object' ? r.data : { ok: false };
+      } else if (kind === 'diag') {
         const r = await authedApi('/api/bot?action=bitget-diagnostics', { cache: 'no-store' });
         lastDiag = r.data && typeof r.data === 'object' ? { ...r.data, httpStatus: r.status } : { ok: false, error: 'INVALID_RESPONSE', httpStatus: r.status };
       } else if (kind === 'reconcile') {
@@ -402,19 +408,19 @@
     }
     const paper = window.NexoCloud?.getPaperSummary?.() || null;
     const isDemoMode = exchangeInfo.mode === 'bitget-demo';
-    const demoBal = lastDiag?.checks?.balance?.data || lastRecon?.exchangeBalance || null;
-    const canDemoTest = isDemoMode && authState.authenticated && !authState.authExpired48h;
+    const demoBal = demoOverview ? demoOverview.balance : (lastDiag?.mode === 'bitget-demo' ? lastDiag.checks?.balance?.data : null) || lastRecon?.exchangeBalance || null;
+    const canDemoTest = isDemoMode && authState.authenticated && !authState.authExpired48h && (!demoOverview || demoOverview.balanceStatus === 'available');
     const pickMsg = (obj) => (lang === 'en' ? obj?.messageEn || obj?.messageVi || obj?.message : obj?.messageVi || obj?.messageEn || obj?.message) || '';
 
     const cards = el('div', { class: 'nexo-acct-grid' }, [
       el('div', { class: 'nexo-acct-card' }, [
-        el('h3', {}, [el('span', { text: t('paperLabel') }), el('span', { class: 'nexo-mode-pill', text: 'PAPER' })]),
+        el('h3', {}, [el('span', { text: t('paperLabel') }), el('span', { class: 'nexo-mode-pill', text: exchangeChecked && exchangeInfo.mode === 'paper' ? (lang === 'en' ? 'ACTIVE' : 'ĐANG CHẠY') : 'PAPER' })]),
         el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('initialCap') }), el('b', { text: paper ? `${paper.base.toFixed(2)} USDT` : '—' })]),
         el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('cloudBal') }), el('b', { text: paper ? `${paper.cash.toFixed(2)} USDT` : '—' })]),
         el('div', { class: 'nexo-acct-kv' }, [el('span', { text: lang === 'en' ? 'Risk Lock' : 'Khóa rủi ro' }), el('b', { text: paper ? (paper.locked ? 'LOCKED' : 'CLEAR') : '—' })]),
       ]),
       el('div', { class: 'nexo-acct-card' }, [
-        el('h3', {}, [el('span', { text: t('demoLabel') }), el('span', { class: 'nexo-mode-pill demo', text: isDemoMode ? 'DEMO' : 'STANDBY' })]),
+        el('h3', {}, [el('span', { text: t('demoLabel') }), el('span', { class: 'nexo-mode-pill demo', text: isDemoMode ? (lang === 'en' ? 'ACTIVE' : 'ĐANG CHẠY') : (lang === 'en' ? 'STANDBY' : 'CHỜ') })]),
         el('div', { class: 'nexo-acct-kv' }, [el('span', { text: lang === 'en' ? 'API Flavor' : 'API' }), el('b', { text: String(lastDiag?.apiVersion || exchangeInfo.apiVersion || 'auto') })]),
         el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('demoEquity') }), el('b', { text: demoBal ? `${Number(demoBal.equity || 0).toFixed(2)} USDT` : t('notConnected') })]),
         el('div', { class: 'nexo-acct-kv' }, [el('span', { text: t('demoAvail') }), el('b', { text: demoBal ? `${Number(demoBal.available || 0).toFixed(2)} USDT` : '—' })]),
@@ -428,6 +434,7 @@
     ]);
 
     const actions = el('div', { class: 'nexo-acct-actions' }, [
+      el('button', { class: 'btn primary', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: lang === 'en' ? 'Check Demo pairs & balance' : 'Kiểm tra cặp và số dư Demo', onclick: () => runAccountAction('overview') }),
       el('button', { class: 'btn', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: t('btnDiag'), onclick: () => runAccountAction('diag') }),
       el('button', { class: 'btn', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: t('btnReconcile'), onclick: () => runAccountAction('reconcile') }),
       el('button', { class: 'btn', type: 'button', disabled: demoPanelBusy || !authState.authenticated, text: t('btnRisk'), onclick: () => runAccountAction('risk') }),
@@ -449,6 +456,22 @@
       !authState.authenticated ? el('div', { class: 'nexo-diag-box' }, [el('span', { text: t('noAuthDiag') })]) : null,
       actions,
     ];
+
+    children.splice(1, 0, el('div', { class: 'nexo-diag-box' }, [
+      el('strong', { text: (lang === 'en' ? 'Execution mode: ' : 'Chế độ thực thi: ') + (exchangeChecked ? (isDemoMode ? 'Bitget Demo' : 'Paper') : (lang === 'en' ? 'Checking' : 'Đang kiểm tra')) }),
+      el('span', { text: lang === 'en' ? 'Mode switching is not enabled; the Cloud ledger is not a separate exchange wallet.' : 'Chưa bật chuyển chế độ; sổ Cloud không phải ví riêng của sàn.' }),
+    ]));
+    if (demoOverview) {
+      const labels = lang === 'en'
+        ? {supported:'Supported',unsupported:'Unavailable',not_trading:'Not trading',unknown:'Not verified'}
+        : {supported:'Được hỗ trợ',unsupported:'Không hỗ trợ',not_trading:'Không giao dịch',unknown:'Chưa xác minh'};
+      children.push(el('div', { class: 'nexo-diag-box' }, [
+        el('strong', { text: lang === 'en' ? 'Bitget Demo inventory (read-only)' : 'Danh sách hợp đồng Bitget Demo (chỉ đọc)' }),
+        el('span', { text: demoOverview.authenticated ? (lang === 'en' ? 'Authenticated' : 'Đã xác thực') : (lang === 'en' ? 'Not verified' : 'Chưa xác minh kết nối') }),
+        ...(demoOverview.balanceStatus === 'zero_or_unavailable' ? [el('span', { class: 'bad', text: lang === 'en' ? 'No available Demo USDT reported. Cloud funds are not exchange funds.' : 'API báo không có USDT Demo khả dụng. Vốn Cloud không phải vốn trên sàn.' })] : []),
+        ...(demoOverview.symbols || []).map(item => el('div', { class: 'nexo-acct-kv' }, [el('span', { text: item.symbol }), el('b', {class: item.status === 'supported' ? 'good' : item.status === 'unsupported' ? 'bad' : '', text: labels[item.status] || labels.unknown })])),
+      ]));
+    }
 
     if (demoTestOpen && canDemoTest) {
       const inp = el('input', {
@@ -523,6 +546,13 @@
   }
 
   function renderExchangeStatus() {
+    const pill = document.querySelector('.header-actions .pill');
+    if (pill) {
+      pill.textContent = exchangeChecked
+        ? (exchangeInfo.mode === 'bitget-demo' ? 'BITGET DEMO' : (lang === 'en' ? 'PAPER · SIMULATED' : 'PAPER · TIỀN ẢO'))
+        : (lang === 'en' ? 'CHECKING MODE' : 'ĐANG KIỂM TRA');
+      pill.title = lang === 'en' ? 'Open account status' : 'Mở trạng thái tài khoản';
+    }
     const mount = document.getElementById('exchangeModeBanner');
     if (mount) {
       const isDemo = exchangeInfo.mode === 'bitget-demo';
@@ -726,6 +756,16 @@
     const reportBtn = document.getElementById('noticeDailyReport');
     if (reportBtn) reportBtn.addEventListener('click', requestDailyReport);
 
+    const modePill = document.querySelector('.header-actions .pill');
+    if (modePill) {
+      const openAccount = () => document.querySelector('[data-tab="realAccount"]')?.click();
+      modePill.setAttribute('role', 'button');
+      modePill.tabIndex = 0;
+      modePill.addEventListener('click', openAccount);
+      modePill.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openAccount(); }
+      });
+    }
     wireEmergencyStop();
     installAuthInterceptor();
     renderStrategyLabCards();
