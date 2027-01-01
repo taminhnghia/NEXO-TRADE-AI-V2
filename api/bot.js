@@ -7,10 +7,11 @@ import {
   diagnoseCapitalProtectionLock,
 } from './_lib/constants.js';
 import { createExecutionRouter } from './_lib/execution.js';
+import { summarizeModeControl, switchExecutionMode } from './_lib/modeProfiles.js';
 import { createBitgetDemoAdapter, readDemoOverview } from './_lib/bitgetAdapter.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { fetchOrderFlowSnapshot } from './_lib/market.js';
-import { getRuntime } from './_lib/runtime.js';
+import { getRuntime, modeHttpResponse } from './_lib/runtime.js';
 
 export function createBotHandler(deps = {}) {
   return async function handler(req, res) {
@@ -91,6 +92,19 @@ export function createBotHandler(deps = {}) {
           version: APP_VERSION,
           executionHealth: computeBotExecutionHealth(null, now),
         });
+      }
+
+      if (req.method === 'GET' && action === 'mode-status') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const control = await storage.getModeControl();
+        return sendJson(res, 200, { ok:true, ...summarizeModeControl(control, executionRouter.mode), paperOnly: true, liveTradingEnabled: false });
+      }
+      if (req.method === 'POST' && action === 'mode-switch') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const result = await switchExecutionMode({ storage, configuredMode: executionRouter.mode, targetMode: body.targetMode, confirm: body.confirm, expectedRevision: body.expectedRevision, now, ...(deps.modeSwitchAdapter ? {adapter: deps.modeSwitchAdapter} : {}) });
+        return sendJson(res, result.ok ? 200 : result.status || 409, result);
       }
 
       // Independent read-only Demo inventory, even when the execution router is in Paper mode.
@@ -252,6 +266,9 @@ export function createBotHandler(deps = {}) {
             serverNow: now,
           });
         }
+        const control = typeof storage.getModeControl === 'function' ? await storage.getModeControl() : null;
+        if (control?.supported && !control.activeMode && executionRouter.mode === 'bitget-demo') return sendJson(res,409,{ok:false,error:'MODE_PROFILE_REQUIRED',message:'Hãy chọn hồ sơ Paper hoặc Bitget Demo trong Tài khoản trước khi mở lệnh.'});
+        if (control?.activeMode && body.expectedMode !== executionRouter.mode) return sendJson(res,409,{ok:false,error:'MODE_CHANGED',message:'Chế độ đã thay đổi; hãy làm mới.'});
         const ws = await storage.getWorkspace();
         const symbol = String(body.symbol || ws.state.pair || 'ZECUSDT').toUpperCase();
         const testRes = await executionRouter.runMinSizeDemoTest({
@@ -299,6 +316,9 @@ export function createBotHandler(deps = {}) {
       if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
 
       if (mapped === 'START' || mapped === 'RESUME' || mapped === 'TAKEOVER') {
+        const control = typeof storage.getModeControl === 'function' ? await storage.getModeControl() : null;
+        if (control?.supported && !control.activeMode && executionRouter.mode === 'bitget-demo') return sendJson(res,409,{ok:false,error:'MODE_PROFILE_REQUIRED',message:'Hãy chọn hồ sơ Paper hoặc Bitget Demo trong Tài khoản trước khi mở lệnh.'});
+        if (control?.activeMode && body.expectedMode !== executionRouter.mode) return sendJson(res,409,{ok:false,error:'MODE_CHANGED',message:'Chế độ đã thay đổi; hãy làm mới.'});
         const schema = await readSchema();
         if (!schema.ready) {
           const detail = [...(schema.missingTables || []), ...(schema.missingColumns || []), ...(schema.rlsIssues || [])].join(', ');
@@ -383,4 +403,19 @@ export function createBotHandler(deps = {}) {
   };
 }
 
-export default createBotHandler();
+export default async function modeAwareBot(req, res) {
+  const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
+  if (req.method === 'GET' && action === 'orderflow') return createBotHandler()(req,res);
+  const bypass = ['stop','pause','emergency-stop','emergency_stop'].includes(action);
+  const mutation = (req.method === 'POST' || action === 'tick') && !bypass;
+  try {
+    if (mutation && !(action === 'tick' && verifyCronSecret(req))) {
+      const auth = await authenticateRequest(req, getRuntime().storage, { allowExpired: true });
+      if (!auth.ok) return sendJson(res,auth.status,auth);
+    }
+    const result = await modeHttpResponse({ mutation }, (runtime, captured) => createBotHandler(runtime)(req,captured), res);
+    if (result?.modeBusy) return sendJson(res, result.status, result);
+  } catch (err) {
+    if (!res.headersSent) return sendJson(res, err?.status || 503, { ok:false,error:err?.code || 'MODE_RUNTIME_UNAVAILABLE',message:'Không xác minh được trạng thái thực thi Cloud.' });
+  }
+}
