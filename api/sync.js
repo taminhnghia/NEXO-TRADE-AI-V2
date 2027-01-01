@@ -1,6 +1,10 @@
 import { authenticateRequest } from './_lib/auth.js';
 import {
   APP_VERSION,
+  positionExecutionMode,
+  pendingExecutionMode,
+  hasForeignExecutionExposure,
+  hasDemoExposure,
   ALLOWED_SYMBOLS,
   ALLOWED_FRAMES,
   LIVE_TRADING_ENABLED,
@@ -128,6 +132,12 @@ export function createSyncHandler(deps = {}) {
           return sendJson(res, 400, { error: 'INVALID_REVISION', message: 'Revision không hợp lệ.' });
         }
 
+        // The browser must never create or erase exchange exposure via a generic workspace overwrite.
+        const currentWorkspace = await storage.getWorkspace();
+        if (hasDemoExposure(currentWorkspace.state) || hasDemoExposure(body.state)) {
+          return sendJson(res, 409, { ok: false, error: 'DEMO_WORKSPACE_SERVER_MANAGED', message: 'Vị thế/lệnh Bitget Demo chỉ được cập nhật bởi API giao dịch chuyên biệt. Đồng bộ lại Cloud.' });
+        }
+
         // After 48h, only allow closing or tightening SL/TP on existing positions.
         if (authCheck.meta.authExpired48h && isRiskOnly) {
           const current = await storage.getWorkspace();
@@ -143,7 +153,7 @@ export function createSyncHandler(deps = {}) {
           }
         }
 
-        const saved = await storage.saveWorkspace(body.state, { expectedRevision, now });
+        const saved = await storage.saveWorkspace(body.state, { expectedRevision: expectedRevision ?? currentWorkspace.revision, now });
         if (!saved.ok) {
           return sendJson(res, saved.status || 409, saved);
         }
@@ -439,7 +449,10 @@ export function createSyncHandler(deps = {}) {
         let fillPrice = execPrice;
         let fillQty = requestedQty;
         let execMeta = null;
-        if (isDemoExecution && pos.execution?.mode !== 'paper') {
+        if (positionExecutionMode(pos) === 'bitget-demo' && !isDemoExecution) {
+          return sendJson(res, 409, { ok: false, error: 'DEMO_MODE_REQUIRED_FOR_CLOSE', message: 'Vị thế thuộc Bitget Demo. Không được đóng giả trong Paper; giữ nguyên vị thế để đối soát với sàn.' });
+        }
+        if (isDemoExecution && positionExecutionMode(pos) === 'bitget-demo') {
           const exitCid = (closeId || `nmc_${source === 'Bot' ? 'B' : 'M'}_${ws.revision}_${pos.id}_${Math.round(requestedQty * 1e5)}`).slice(0, 64);
           const execRes = await executionRouter.executeExit({
             symbol: ws.state.pair,
@@ -503,7 +516,7 @@ export function createSyncHandler(deps = {}) {
         return sendJson(res, 200, {
           ok: true,
           reduceOnly: true,
-          executionMode: executionRouter.mode,
+          executionMode: positionExecutionMode(pos),
           ...(execMeta ? { execution: execMeta } : {}),
           workspace: saved.workspace,
           ...result,
@@ -560,7 +573,10 @@ export function createSyncHandler(deps = {}) {
         let exchangeOrderId = null;
         let execClientOid = null;
         let execMode = 'paper';
-        if (isDemoExecution && pos.execution?.mode !== 'paper') {
+        if (positionExecutionMode(pos) === 'bitget-demo' && !isDemoExecution) {
+          return sendJson(res, 409, { ok: false, error: 'DEMO_MODE_REQUIRED_FOR_CLOSE', message: 'Vị thế thuộc Bitget Demo. Không được đóng giả trong Paper; giữ nguyên vị thế để đối soát với sàn.' });
+        }
+        if (isDemoExecution && positionExecutionMode(pos) === 'bitget-demo') {
           execClientOid = (closeId || orderId).slice(0, 64);
           const execRes = await executionRouter.executeExit({
             symbol: ws.state.pair,
@@ -627,7 +643,10 @@ export function createSyncHandler(deps = {}) {
         if (!target) {
           return sendJson(res, 404, { ok: false, error: 'ORDER_NOT_FOUND', message: 'Không tìm thấy lệnh Limit chờ đóng.' });
         }
-        if (isDemoExecution && target.executionMode === 'bitget-demo' && (target.exchangeOrderId || target.clientOid)) {
+        if (pendingExecutionMode(target) === 'bitget-demo' && (!isDemoExecution || !(target.exchangeOrderId || target.clientOid))) {
+          return sendJson(res, 409, { ok: false, error: 'DEMO_CANCEL_REQUIRES_EXCHANGE', message: 'Lệnh chờ Demo cần kết nối và mã lệnh sàn để hủy; giữ nguyên lệnh để đối soát.' });
+        }
+        if (isDemoExecution && pendingExecutionMode(target) === 'bitget-demo') {
           const cancelRes = await executionRouter.cancelOrder({
             symbol: ws.state.pair,
             orderId: target.exchangeOrderId || null,
@@ -718,7 +737,11 @@ export function createSyncHandler(deps = {}) {
           const targetPos = nextState.positions?.[item.source];
           let fillPrice = item.execPrice;
           let fillQty = item.qty;
-          if (isDemoExecution && targetPos && targetPos.execution?.mode !== 'paper') {
+          if (positionExecutionMode(targetPos) === 'bitget-demo' && !isDemoExecution) {
+            failed.push({ source: item.source, error: 'DEMO_MODE_REQUIRED_FOR_CLOSE', message: 'Vị thế Demo không được đóng giả trong Paper.' });
+            continue;
+          }
+          if (isDemoExecution && targetPos && positionExecutionMode(targetPos) === 'bitget-demo') {
             const batchCid = `${closeId || `nbc_${ws.revision}`}_${item.source === 'Bot' ? 'B' : item.source === 'Hedge' ? 'H' : 'M'}`.slice(0, 64);
             const execRes = await executionRouter.executeExit({
               symbol: ws.state.pair,
@@ -865,6 +888,9 @@ export function createSyncHandler(deps = {}) {
 
         if (ws.state.positions['Thủ công']) {
           return sendJson(res, 409, { ok: false, error: 'POSITION_EXISTS', message: 'Đã có vị thế Thủ công đang mở.' });
+        }
+        if (hasForeignExecutionExposure(ws.state, executionRouter.mode)) {
+          return sendJson(res, 409, { ok: false, error: 'MIXED_EXECUTION_EXPOSURE', message: 'Còn vị thế hoặc lệnh chờ thuộc chế độ khác. Cần đối soát trước khi mở lệnh mới.' });
         }
         const feeRate = Number(ws.state.strategy?.fee ?? 0.0006);
         const notional = margin * lev;

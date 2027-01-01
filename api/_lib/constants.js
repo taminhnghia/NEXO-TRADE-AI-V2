@@ -1,3 +1,21 @@
+
+// Legacy positions without an execution tag were created in the local Paper ledger.
+// Only an explicit exchange-mode tag may authorize an exchange-side close.
+export function positionExecutionMode(position) {
+  return position?.execution?.mode === 'bitget-demo' ? 'bitget-demo' : 'paper';
+}
+export function pendingExecutionMode(order) {
+  return order?.executionMode === 'bitget-demo' || order?.exchangeOrderId ? 'bitget-demo' : 'paper';
+}
+export function hasForeignExecutionExposure(state, mode) {
+  return Object.values(state?.positions || {}).some(p => p && positionExecutionMode(p) !== mode)
+    || (Array.isArray(state?.pendingCloseOrders) ? state.pendingCloseOrders : []).some(o => o && pendingExecutionMode(o) !== mode);
+}
+export function hasDemoExposure(state) {
+  return Object.values(state?.positions || {}).some(p => p && positionExecutionMode(p) === 'bitget-demo')
+    || (Array.isArray(state?.pendingCloseOrders) ? state.pendingCloseOrders : []).some(o => o && pendingExecutionMode(o) === 'bitget-demo');
+}
+
 export const APP_VERSION = '6.2.1';
 export const BASELINE_VERSION = '5.8.4';
 
