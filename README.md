@@ -1,13 +1,44 @@
-# NEXO Trade AI V5.8.4
-Dashboard paper-trading for research using public Bitget market data. Does not transmit live exchange orders.
-## Deploy Vercel
-Import this private GitHub repository, branch main. Name: nexotradeai. Framework: Other. Root: repository root. Build Command: none. Output Directory: public. No environment variables required for this static release. Vercel assigns the domain if available.
-## Features
-Candle hover/long-press OHLC and synchronized crosshair; recent activity remains below the workspace. Automatic one-screen desktop chart allocation with a manual sizing fallback and direct journal shortcut, 24px name-only pane headers with hover/tap/keyboard controls, 42px compact header, quote-row Bitget shortcut, collapsible sidebar, compact toolbar and a sticky one-screen order rail with optional advanced settings, draggable and resizable indicator panes with automatic price-chart expansion when collapsed, shared historical panning across price/RSI/MFI/MACD/Volume, horizontal and vertical zoom, fade-on-hover candle metadata overlay, Supertrend BUY/SELL markers, manual paper SL/TP and in-app notifications. Drag chart horizontally in either direction: left creates blank future space (up to 80% of the visible range), right browses past candles. Drag vertically on the main chart to move the visible price window. No synthetic candles are created; scroll to zoom; Shift+scroll on price chart or drag price axis for vertical scale; use Hiện tại or double-click to reset.
-## Storage and safety
-Trading journal and chart settings use local browser storage. Refreshing or changing domains does not migrate local data. Paper-only, no credentials, no live orders. The external Giao dịch thật button opens Bitget for manual execution; it does not send orders. Margin selector applies to the next position only. One BOT and one manual paper position may coexist on the same symbol. Both share realized cash, reserved margin, session risk limits and remaining risk budget. Isolated uses reserved margin; Cross pools realized wallet balance minus isolated reserved margin and evaluates combined cross equity versus maintenance. Existing single-position journals are migrated on reload. Calculation is approximate (0.5% maintenance, no funding or exchange tiers). Fibonacci, technical analysis, BOT safety/statistics, BOT settings and market quotes each have a direct sidebar page; the manual ticket collapses. Public data availability depends on exchange API and browser connectivity. BOT stops opening new positions after two consecutive closed-cycle losses, but performance is not guaranteed. Indicators are research signals, not proven profitability.
-Neon schema is prepared only, not applied or connected. Do not add API keys or DATABASE_URL to public/.
-## Edge research
-Separate offline replay compares the current entry signal against a Fibonacci filter, using chronological segments, next-candle entry, fee and assumed slippage, and stop-first ambiguity. It is not an exact reproduction of the production BOT exit logic. No automatic strategy change.
-## Verification
-Run `npm test` for calculation, risk and layout tests. Browser end-to-end interaction and Vercel deployment are not yet verified.
+# NEXO Trade AI V6.0 Turbo
+
+Autonomous paper-trading terminal using public Bitget market data, Neon PostgreSQL Cloud persistence, and a hardened server-side exchange adapter layer (`paper` and `bitget-demo` only; `LIVE_TRADING_ENABLED = false`, `PAPER_ONLY = true`).
+
+## Architecture
+- **Frontend (`public/`)**: Zero-build HTML/CSS/JS terminal featuring one-screen chart-first desktop/mobile layout, unified collision-avoiding candle/crosshair info panel (desktop hover & mobile long-press), trading countdown, order flow drawer, interactive SL/TP drag, partial/limit/batch reduce-only position closing, auth gate, prominent Emergency Stop button, Strategy Lab (6 strategies), VI/EN toggle, Dark/Light theme, and notifications with 24h daily report.
+- **Serverless API (`api/`, strictly 4 Vercel functions)**:
+  - `api/auth.js`: login/setup/logout/revoke with rate limiting, failed-login audit logs, strict 48h re-authentication window, and secure `HttpOnly` cookies.
+  - `api/bot.js`: ONE BOT – ONE SESSION distributed lock, fencing token, `tick`, `emergency-stop`, read-only Bitget `orderflow`, safe `exchange-status`, and `reconcile`.
+  - `api/sync.js`: optimistic-concurrency workspace sync, `adjust-protection`, hardened reduce-only `partial-close`/`limit-close`/`batch-close`, `place-chart-order`, `guardian-settings`, and `daily-report`.
+  - `api/db-health.js`: Neon health & migration status check.
+- **Shared server libraries (`api/_lib/`)**: `constants.js`, `auth.js`, `storage.js`, `market.js`, `botEngine.js`, `rateLimit.js`, `bitgetAdapter.js`, `execution.js`, `dailyReport.js`, `http.js`, `runtime.js`.
+- **Single runtime dependency**: `@neondatabase/serverless`.
+
+## Hard Safety Invariants
+- `PAPER_ONLY = true` and `LIVE_TRADING_ENABLED = false` are hard-locked.
+- No API keys or secrets ever leave the server or enter `public/`.
+- Bitget Demo adapter always sends `paptrading: 1` and blocks withdrawal/transfer endpoints.
+- Smart Hedging defaults strictly to `OFF`.
+- New positions and BOT start/resume/takeover are blocked without valid `< 48h` authentication; protective exits and Emergency Stop remain allowed for authenticated sessions.
+
+## One-Time Setup Checklist
+1. **Environment variables** (copy `.env.example` into Vercel Project Settings):
+   - `DATABASE_URL`: Neon PostgreSQL connection string.
+   - `ADMIN_PASSCODE`: Server-side owner passcode.
+   - `CRON_SECRET`: Random bearer token for external scheduler.
+   - `EXECUTION_MODE`: `paper` (default) or `bitget-demo`.
+   - `LIVE_TRADING_ENABLED`: keep `false`.
+   - Optional for Bitget Demo only (no withdrawal permissions!): `BITGET_DEMO_API_KEY`, `BITGET_DEMO_API_SECRET`, `BITGET_DEMO_PASSPHRASE`.
+2. **Database migrations**: apply Neon SQL migrations `001 → 002 → 003` (additive, non-destructive).
+3. **External scheduler**: point a free cron trigger (e.g., cron-job.org / GitHub Actions schedule) at `POST https://<domain>/api/bot?action=tick` with header `Authorization: Bearer $CRON_SECRET`.
+4. **Verify**: open `/api/db-health` and `/api/bot?action=exchange-status`, sign in, and confirm `liveTradingEnabled: false`.
+
+## Verification & Testing
+```bash
+npm ci
+npm run lint
+npm run build
+npm test
+npm run backtest:v593   # Optional: fetches live public Bitget candles
+```
+
+## Rollback
+To roll back safely, redeploy the previous verified Vercel deployment (baseline `d43ab14` / `42e32d7`). All migrations (`001 → 002 → 003`) are additive and backward-compatible; no database reset is required.

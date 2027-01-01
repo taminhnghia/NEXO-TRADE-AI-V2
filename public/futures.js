@@ -83,7 +83,7 @@ function receive(q){if(q.symbol!==pair)return;quote=q;if(Date.now()-lastPaint>25
 window.addEventListener('nexo-quote',e=>receive(e.detail));window.addEventListener('nexo-stale',()=>{quote=null;paintQuote();render();draw()});
 let indicatorBars=null,indicatorData=null,indActive='all',inspectPointer=null,inspectRaf=0,currentAxisWidth=56;
 const inspector=window.NexoCandleInspector,tip=$('candleInspector');
-function hideInspector(){tip.hidden=true;$('fChart').parentElement.classList.remove('inspecting')}
+function hideInspector(){tip.hidden=true;$('fChart').parentElement.classList.remove('inspecting');window.NexoUnifiedCandle=null}
 function updateInspector(start,end,slots,plotWidth,rect,Y,top,bottom){
  if(!inspectPointer||!inspector){hideInspector();return null}
  const source=$(inspectPointer.id),r=source?.getBoundingClientRect();
@@ -95,7 +95,17 @@ function updateInspector(start,end,slots,plotWidth,rect,Y,top,bottom){
  const priceX=(selected-start+.5)*plotWidth/slots;
  const cross={index:selected,priceX,priceY:source.id==='fChart'?y:null};
  const bodyTop=Math.min(Y(bar.o),Y(bar.c)),bodyBottom=bodyTop+Math.max(1,Math.abs(Y(bar.o)-Y(bar.c)));
- if(source.id!=='fChart'||(inspectPointer.pointerType!=='touch'&&(Math.abs(x-priceX)>Math.max(.5,plotWidth/slots*.31)||y<bodyTop||y>bodyBottom))||y<top||y>bottom){hideInspector();return cross}
+ const onCandle=source.id==='fChart'&&(inspectPointer.pointerType==='touch'||(Math.abs(x-priceX)<=Math.max(.5,plotWidth/slots*.35)&&y>=Math.min(Y(bar.h),bodyTop)-4&&y<=Math.max(Y(bar.l),bodyBottom)+4))&&y>=top&&y<=bottom;
+ // Publish structured candle metrics for the unified chart tooltip (prevents duplicate overlapping boxes).
+ window.NexoUnifiedCandle=onCandle?{bar,metrics:m,frame,pair,historyOk,index:selected,priceX,priceY:y}:null;
+ if(!onCandle){tip.hidden=true;$('fChart').parentElement.classList.remove('inspecting');return cross}
+ // When the unified tooltip in chart-trading.js is active, suppress the legacy #candleInspector box.
+ if(window.NexoChartTrading?.renderUnifiedTooltip){
+  tip.hidden=true;
+  $('fChart').parentElement.classList.add('inspecting');
+  window.NexoChartTrading.renderUnifiedTooltip({x:priceX,y});
+  return cross;
+ }
 
  const fmt=v=>Number.isFinite(v)?format(v):'—',signed=(v,suffix='')=>(v>0?'+':'')+fmt(v)+suffix;
  set('ciTime',new Date(bar.t).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',year:'numeric'})+' ICT · '+frame+(historyOk?'':' · dữ liệu cũ'));

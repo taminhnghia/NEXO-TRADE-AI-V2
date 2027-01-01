@@ -5,6 +5,7 @@ import {
   PAPER_ONLY,
   computeBotExecutionHealth,
 } from './_lib/constants.js';
+import { createExecutionRouter } from './_lib/execution.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { fetchOrderFlowSnapshot } from './_lib/market.js';
 import { getRuntime } from './_lib/runtime.js';
@@ -13,8 +14,28 @@ export function createBotHandler(deps = {}) {
   return async function handler(req, res) {
     const runtime = deps.storage && deps.botEngine ? deps : getRuntime();
     const { storage, botEngine } = runtime;
+    const executionRouter = deps.executionRouter || createExecutionRouter({ nowFn: deps.now || Date.now });
     const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
     const now = deps.now ? deps.now() : Date.now();
+
+    // Public read-only adapter status (zero secrets or credentials ever exposed).
+    if (req.method === 'GET' && action === 'exchange-status') {
+      const status = executionRouter.getStatus();
+      return sendJson(res, 200, {
+        ok: true,
+        version: APP_VERSION,
+        exchange: {
+          mode: status.mode,
+          resolvedMode: status.resolvedMode,
+          configured: Boolean(status.configured),
+          demoHeader: status.demoHeader || null,
+          withdrawalAllowed: false,
+          liveTradingEnabled: false,
+          paperOnly: PAPER_ONLY,
+        },
+        serverNow: now,
+      });
+    }
 
     // Public read-only Bitget Market Order Flow (orderbook + fills).
     // Does not require DB or auth; never returns mock/fabricated data when Bitget fails.
@@ -88,6 +109,21 @@ export function createBotHandler(deps = {}) {
       if (req.method !== 'POST') {
         res.setHeader('Allow', 'GET, POST');
         return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED', message: 'Phương thức không được hỗ trợ.' });
+      }
+
+      // POST /api/bot?action=reconcile — Reconcile local workspace against exchange adapter (no real orders sent)
+      if (req.method === 'POST' && action === 'reconcile') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const ws = await storage.getWorkspace();
+        const symbol = body.symbol ? String(body.symbol).toUpperCase() : ws.state.pair;
+        const report = await executionRouter.reconcile(ws.state, symbol, now);
+        return sendJson(res, 200, {
+          ...report,
+          paperOnly: PAPER_ONLY,
+          liveTradingEnabled: LIVE_TRADING_ENABLED,
+          serverNow: now,
+        });
       }
 
       const mapped = action.toUpperCase();

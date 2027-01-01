@@ -26,4 +26,4 @@ document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener(
   if(changed)window.scrollTo(0,0);
   if(focusReturn)bell.focus({preventScroll:true});
 }));
-syncReturn();window.NexoNotify={push};render()})();
+syncReturn();window.NexoNotify={push,pushReadiness:()=>({supported:typeof Notification!=='undefined',permission:typeof Notification!=='undefined'?Notification.permission:'unsupported',serviceWorker:typeof navigator!=='undefined'&&'serviceWorker' in navigator})};render()})();

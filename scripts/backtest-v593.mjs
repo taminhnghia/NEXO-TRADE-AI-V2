@@ -203,6 +203,7 @@ async function main() {
     { symbol: 'ETHUSDT', frame: '15m', pages: 8 },
     { symbol: 'SOLUSDT', frame: '15m', pages: 8 },
     { symbol: 'ZECUSDT', frame: '15m', pages: 8 },
+    { symbol: 'XRPUSDT', frame: '15m', pages: 8 },
     { symbol: 'BTCUSDT', frame: '1H', pages: 6 },
     { symbol: 'ZECUSDT', frame: '1H', pages: 6 },
   ];

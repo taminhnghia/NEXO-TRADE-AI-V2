@@ -14,9 +14,11 @@ import {
   verifyPassword,
 } from './_lib/auth.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
+import { createRateLimiter } from './_lib/rateLimit.js';
 import { getRuntime } from './_lib/runtime.js';
 
 export function createAuthHandler(deps = {}) {
+  const rateLimiter = deps.rateLimiter || createRateLimiter();
   return async function handler(req, res) {
     const { storage } = deps.storage ? deps : getRuntime();
     try {
@@ -63,6 +65,16 @@ export function createAuthHandler(deps = {}) {
 
     // POST /api/auth?action=setup
     if (req.method === 'POST' && action === 'setup') {
+      const rl = rateLimiter.check(req, 'auth:setup', { max: 5, windowMs: 10 * 60_000, now });
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return sendJson(res, 429, {
+          ok: false,
+          error: 'RATE_LIMITED',
+          message: `Quá nhiều yêu cầu thiết lập. Vui lòng thử lại sau ${rl.retryAfterSec} giây.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
       if (getEnvPasscode()) {
         return sendJson(res, 403, {
           error: 'SETUP_LOCKED_BY_ENV',
@@ -110,6 +122,16 @@ export function createAuthHandler(deps = {}) {
 
     // POST /api/auth?action=login
     if (req.method === 'POST' && action === 'login') {
+      const rl = rateLimiter.check(req, 'auth:login', { max: 8, windowMs: 5 * 60_000, now });
+      if (!rl.ok) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec));
+        return sendJson(res, 429, {
+          ok: false,
+          error: 'RATE_LIMITED',
+          message: `Quá nhiều lần thử đăng nhập. Vui lòng chờ ${rl.retryAfterSec} giây.`,
+          retryAfterSec: rl.retryAfterSec,
+        });
+      }
       const email = normalizeEmail(body.email || 'owner@local');
       const password = String(body.password || '');
       if (!password) {
@@ -138,6 +160,7 @@ export function createAuthHandler(deps = {}) {
       }
 
       if (!verified) {
+        await storage.appendLog('AUTH', 'Đăng nhập thất bại', `${resolvedEmail.slice(0, 80)}`, 'warn', now).catch(() => {});
         return sendJson(res, 401, { error: 'INVALID_CREDENTIALS', message: 'Email hoặc mật khẩu không chính xác.' });
       }
 

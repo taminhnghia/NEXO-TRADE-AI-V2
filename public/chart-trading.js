@@ -122,6 +122,98 @@
     };
   }
 
+  let touchPressTimer = null;
+  let touchPinned = false;
+
+  function rectsOverlap(a, b, pad = 4) {
+    return !(
+      a.left + a.width + pad <= b.left ||
+      b.left + b.width + pad <= a.left ||
+      a.top + a.height + pad <= b.top ||
+      b.top + b.height + pad <= a.top
+    );
+  }
+
+  function computeTooltipPlacement({
+    anchorX,
+    anchorY,
+    panelW,
+    panelH,
+    plotWidth,
+    top,
+    bottom,
+    obstacles = [],
+    gap = 14,
+  }) {
+    const safePlotW = Math.max(panelW + 8, Number(plotWidth) || 320);
+    const minX = 4;
+    const maxX = Math.max(minX, safePlotW - panelW - 4);
+    const minY = Math.max(4, (Number(top) || 0) + 4);
+    const maxY = Math.max(minY, (Number(bottom) || 300) - panelH - 4);
+    const clampX = (v) => Math.max(minX, Math.min(maxX, v));
+    const clampY = (v) => Math.max(minY, Math.min(maxY, v));
+
+    const cursorBox = {
+      left: anchorX - 6,
+      top: anchorY - 6,
+      width: 12,
+      height: 12,
+    };
+
+    const candidates = [
+      // Right-middle of anchor (preferred on desktop)
+      { left: clampX(anchorX + gap), top: clampY(anchorY - panelH / 2) },
+      // Left-middle of anchor (dodges right price axis & future space)
+      { left: clampX(anchorX - gap - panelW), top: clampY(anchorY - panelH / 2) },
+      // Above-right / Above-left
+      { left: clampX(anchorX + gap), top: clampY(anchorY - panelH - gap) },
+      { left: clampX(anchorX - gap - panelW), top: clampY(anchorY - panelH - gap) },
+      // Below-right / Below-left
+      { left: clampX(anchorX + gap), top: clampY(anchorY + gap) },
+      { left: clampX(anchorX - gap - panelW), top: clampY(anchorY + gap) },
+      // Opposite corners (fallback for dense screens / mobile)
+      { left: minX, top: minY },
+      { left: maxX, top: minY },
+      { left: minX, top: maxY },
+      { left: maxX, top: maxY },
+    ];
+
+    let best = candidates[0];
+    let bestScore = Infinity;
+    for (const cand of candidates) {
+      const box = { left: cand.left, top: cand.top, width: panelW, height: panelH };
+      let score = 0;
+      if (rectsOverlap(box, cursorBox, 2)) score += 10_000;
+      for (const ob of obstacles) {
+        if (!ob || !(ob.width > 0) || !(ob.height > 0)) continue;
+        if (rectsOverlap(box, ob, 4)) score += 500;
+      }
+      // Prefer candidates closer to the anchor when collision score ties.
+      const cx = cand.left + panelW / 2;
+      const cy = cand.top + panelH / 2;
+      score += Math.hypot(cx - anchorX, cy - anchorY) * 0.01;
+      if (score < bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    return { left: Math.round(best.left), top: Math.round(best.top) };
+  }
+
+  function collectOverlayObstacles() {
+    if (!overlay) return [];
+    const or = overlay.getBoundingClientRect();
+    const sel = '.nexo-ct-badge, .nexo-ct-fab, .nexo-ct-popover, .nexo-ct-guardian';
+    const list = [];
+    for (const node of overlay.querySelectorAll(sel)) {
+      if (node.hidden) continue;
+      const r = node.getBoundingClientRect();
+      if (!(r.width > 0) || !(r.height > 0)) continue;
+      list.push({ left: r.left - or.left, top: r.top - or.top, width: r.width, height: r.height });
+    }
+    return list;
+  }
+
   function hideCrosshair() {
     if (chLineEl) chLineEl.hidden = true;
     if (chPillEl) chPillEl.hidden = true;
@@ -151,6 +243,7 @@
       hideCrosshair();
       return;
     }
+    const candle = window.NexoUnifiedCandle || null;
 
     if (chLineEl) {
       chLineEl.style.top = `${y}px`;
@@ -163,21 +256,52 @@
     }
     if (chHudEl) {
       chHudEl.replaceChildren();
-      const row1 = el('div', { class: 'nexo-ch-row' }, [
-        el('strong', { text: fmtP(price) }),
-        m.vsMarkPct != null
-          ? el('span', {
-              class: m.vsMarkPct >= 0 ? 'good' : 'bad',
-              text: `TT ${m.vsMarkPct >= 0 ? '+' : ''}${m.vsMarkPct.toFixed(2)}%`,
-            })
-          : null,
-      ]);
-      chHudEl.append(row1);
+      chHudEl.classList.toggle('has-candle', Boolean(candle));
+      // Price & % vs Market (always shown anywhere on chart, including future blank space)
+      chHudEl.append(
+        el('div', { class: 'nexo-ch-row nexo-ch-head' }, [
+          el('strong', { text: fmtP(price) }),
+          m.vsMarkPct != null
+            ? el('span', {
+                class: m.vsMarkPct >= 0 ? 'good' : 'bad',
+                text: `TT ${m.vsMarkPct >= 0 ? '+' : ''}${m.vsMarkPct.toFixed(2)}%`,
+              })
+            : null,
+        ])
+      );
+
+      // Unified closed-candle OHLC / Volume / Turnover when hovering or long-pressing a candle
+      if (candle?.bar && candle?.metrics) {
+        const b = candle.bar;
+        const cm = candle.metrics;
+        const baseSym = String(candle.pair || c.pair || 'USDT').replace('USDT', '');
+        const chgCls = cm.change > 0 ? 'good' : cm.change < 0 ? 'bad' : '';
+        chHudEl.append(
+          el('div', { class: 'nexo-ch-sub', text: `${new Date(b.t).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })} · ${candle.frame}${candle.historyOk === false ? ' · cũ' : ''}` }),
+          el('div', { class: 'nexo-ch-grid' }, [
+            el('span', { text: `Mở ${fmtP(b.o)}` }),
+            el('span', { text: `Đóng ${fmtP(b.c)}` }),
+            el('span', { text: `Cao ${fmtP(b.h)}` }),
+            el('span', { text: `Thấp ${fmtP(b.l)}` }),
+          ]),
+          el('div', { class: 'nexo-ch-row' }, [
+            el('span', { text: 'Biến động:' }),
+            el('strong', { class: chgCls, text: `${cm.percent > 0 ? '+' : ''}${Number.isFinite(cm.percent) ? cm.percent.toFixed(2) : '—'}% · R ${Number.isFinite(cm.rangePercent) ? cm.rangePercent.toFixed(2) : '—'}%` }),
+          ]),
+          el('div', { class: 'nexo-ch-row' }, [
+            el('span', { text: 'KL / GT:' }),
+            el('span', { text: `${cm.volume == null ? '—' : fmtP(cm.volume)} ${baseSym} · ${cm.turnover == null ? '—' : fmtP(cm.turnover)}` }),
+          ])
+        );
+      }
+
+      // Active position diff / P&L (after fee) / ROE
       if (m.hasPosition) {
         const cls = m.netPnlUsdt >= 0 ? 'good' : 'bad';
         chHudEl.append(
+          el('div', { class: 'nexo-ch-sep' }),
           el('div', { class: 'nexo-ch-row' }, [
-            el('span', { text: `Giá vs Entry (${m.side} ${m.lev}×):` }),
+            el('span', { text: `vs Entry (${m.side} ${m.lev}×):` }),
             el('strong', { class: cls, text: `${m.priceMovePct >= 0 ? '+' : ''}${m.priceMovePct.toFixed(2)}%` }),
           ]),
           el('div', { class: 'nexo-ch-row' }, [
@@ -190,14 +314,32 @@
           ])
         );
       }
-      const hudW = 196;
-      const hudH = m.hasPosition ? 76 : 26;
-      const left = x + 14 + hudW <= c.plotWidth ? x + 14 : Math.max(4, x - hudW - 14);
-      const top = Math.max(c.top + 4, Math.min(c.bottom - hudH - 4, y - hudH / 2));
-      chHudEl.style.left = `${left}px`;
-      chHudEl.style.top = `${top}px`;
+
+      // Measure actual panel box so collision avoidance never overlaps cursor, edges, axis, or order controls.
       chHudEl.hidden = false;
+      const measuredW = chHudEl.offsetWidth || (candle ? 216 : 190);
+      const measuredH = chHudEl.offsetHeight || ((candle ? 82 : 24) + (m.hasPosition ? 54 : 0));
+      const pos = computeTooltipPlacement({
+        anchorX: candle?.priceX ?? x,
+        anchorY: y,
+        panelW: measuredW,
+        panelH: measuredH,
+        plotWidth: c.plotWidth,
+        top: c.top,
+        bottom: c.bottom,
+        obstacles: collectOverlayObstacles(),
+        gap: 14,
+      });
+      chHudEl.style.left = `${pos.left}px`;
+      chHudEl.style.top = `${pos.top}px`;
     }
+  }
+
+  function renderUnifiedTooltip(anchor) {
+    if (anchor && Number.isFinite(anchor.x) && Number.isFinite(anchor.y)) {
+      chPointer = { x: anchor.x, y: anchor.y };
+    }
+    paintCrosshair();
   }
 
   const fmtP = (v) =>
@@ -258,8 +400,13 @@
 .nexo-ct-countdown.warn{color:#f6cf78;border-color:#8a6a2a;background:#332612ee}
 .nexo-ch-line{position:absolute;left:0;right:var(--nexo-axis-w,56px);height:0;border-top:1px dashed #9fc0da80;pointer-events:none;z-index:6}
 .nexo-ch-pill{position:absolute;right:0;width:var(--nexo-axis-w,56px);text-align:right;padding:1px 5px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;border-radius:2px 0 0 2px;transform:translateY(-50%);background:#2a3f54;color:#edf5ff;border:1px solid #597691;border-right:0;pointer-events:none;z-index:11;white-space:nowrap;overflow:hidden;box-sizing:border-box}
-.nexo-ch-hud{position:absolute;z-index:14;pointer-events:none;background:#0c1824eb;border:1px solid #3c586d;border-radius:6px;padding:4px 7px;min-width:140px;max-width:210px;font-size:10px;line-height:1.35;color:#dceaf4;box-shadow:0 6px 20px #0009;font-variant-numeric:tabular-nums}
+.nexo-ch-hud{position:absolute;z-index:14;pointer-events:none;background:#0c1824f2;border:1px solid #3c586d;border-radius:7px;padding:5px 8px;min-width:150px;max-width:min(228px,calc(100% - var(--nexo-axis-w,56px) - 8px));font-size:10px;line-height:1.35;color:#dceaf4;box-shadow:0 8px 24px #000a;font-variant-numeric:tabular-nums}
+.nexo-ch-hud.has-candle{min-width:196px}
 .nexo-ch-row{display:flex;justify-content:space-between;align-items:center;gap:8px;white-space:nowrap}
+.nexo-ch-head{padding-bottom:2px;margin-bottom:2px;border-bottom:1px solid #2b4254}
+.nexo-ch-sub{font-size:9.5px;color:#99b3c7;margin-bottom:2px}
+.nexo-ch-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;font-size:9.5px;color:#c9dce9;margin-bottom:2px}
+.nexo-ch-sep{height:1px;background:#2b4254;margin:3px 0}
 .nexo-ch-hud .good{color:#6be0c6}
 .nexo-ch-hud .bad{color:#ff909e}
 .nexo-ct-actions{display:inline-flex;gap:3px;opacity:0;pointer-events:none;transition:opacity .12s}
@@ -561,10 +708,20 @@
         }
       });
 
-      // Smart Crosshair: works anywhere on chart including blank future area, zero canvas redraws.
+      // Smart Crosshair + Unified Tooltip: desktop hover AND mobile long-press (350ms), zero canvas redraws.
+      const clearTouchTimer = () => {
+        if (touchPressTimer) {
+          clearTimeout(touchPressTimer);
+          touchPressTimer = null;
+        }
+      };
       const onPointerMove = (e) => {
         const r = cv.getBoundingClientRect();
         chPointer = { x: e.clientX - r.left, y: e.clientY - r.top };
+        if (e.pointerType === 'touch') {
+          clearTouchTimer();
+          if (!touchPinned) return;
+        }
         if (!chRaf) {
           chRaf = requestAnimationFrame(() => {
             chRaf = 0;
@@ -574,9 +731,34 @@
       };
       cv.addEventListener('pointermove', onPointerMove, { passive: true });
       cv.addEventListener('pointerdown', (e) => {
-        if (e.pointerType === 'touch') onPointerMove(e);
+        if (e.pointerType !== 'touch') return;
+        clearTouchTimer();
+        const r = cv.getBoundingClientRect();
+        const px = e.clientX - r.left;
+        const py = e.clientY - r.top;
+        touchPressTimer = setTimeout(() => {
+          touchPinned = true;
+          chPointer = { x: px, y: py };
+          paintCrosshair();
+        }, 350);
+      }, { passive: true });
+      cv.addEventListener('pointerup', (e) => {
+        clearTouchTimer();
+        if (e.pointerType === 'touch' && touchPinned) {
+          setTimeout(() => {
+            touchPinned = false;
+            chPointer = null;
+            hideCrosshair();
+          }, 1600);
+        }
+      }, { passive: true });
+      cv.addEventListener('pointercancel', () => {
+        clearTouchTimer();
+        touchPinned = false;
       }, { passive: true });
       cv.addEventListener('pointerleave', () => {
+        clearTouchTimer();
+        touchPinned = false;
         chPointer = null;
         hideCrosshair();
       });
@@ -783,7 +965,15 @@
     renderConfirm();
   }
 
-  window.NexoChartTrading = { render, formatCountdown, candleCloseMs, updateCountdownOnly, computeCrosshairMetrics };
+  window.NexoChartTrading = {
+    render,
+    formatCountdown,
+    candleCloseMs,
+    updateCountdownOnly,
+    computeCrosshairMetrics,
+    computeTooltipPlacement,
+    renderUnifiedTooltip,
+  };
   window.addEventListener('resize', render);
   window.addEventListener('nexo-layout', render);
   if (document.readyState === 'loading') {

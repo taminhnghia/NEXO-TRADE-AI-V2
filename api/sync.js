@@ -7,6 +7,7 @@ import {
   PAPER_ONLY,
   computeBotExecutionHealth,
 } from './_lib/constants.js';
+import { buildDailyReport } from './_lib/dailyReport.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { getRuntime } from './_lib/runtime.js';
 
@@ -26,6 +27,18 @@ export function createSyncHandler(deps = {}) {
           error: 'DATABASE_UNAVAILABLE',
           message: storageInfo.warning || 'Mất kết nối Neon PostgreSQL.',
           version: APP_VERSION,
+        });
+      }
+
+      // GET /api/sync?action=daily-report — 24h performance & risk summary
+      if (req.method === 'GET' && action === 'daily-report') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const [workspace, bot] = await Promise.all([storage.getWorkspace(), storage.getBotLock()]);
+        return sendJson(res, 200, {
+          ...buildDailyReport(workspace.state, bot, now),
+          version: APP_VERSION,
+          serverNow: now,
         });
       }
 

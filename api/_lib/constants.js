@@ -1,9 +1,11 @@
-export const APP_VERSION = '5.9.3';
+export const APP_VERSION = '6.0.0';
 export const BASELINE_VERSION = '5.8.4';
 
-// Hard safety invariants — live exchange execution is permanently OFF in V5.9.2.
+// Hard safety invariants — live exchange execution is permanently OFF in V6.0 Turbo.
 export const PAPER_ONLY = true;
 export const LIVE_TRADING_ENABLED = false;
+export const EXECUTION_MODES = ['paper', 'bitget-demo', 'live'];
+export const DEFAULT_EXECUTION_MODE = 'paper';
 
 export const DEFAULT_OWNER_ID = 'primary-owner';
 export const BOT_LOCK_ID = 'nexo-primary-bot';

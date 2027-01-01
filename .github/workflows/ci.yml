@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Vercel function count (strictly <= 4)
+        run: |
+          COUNT=$(find api -maxdepth 1 -name '*.js' | wc -l)
+          echo "Vercel api/*.js count: $COUNT"
+          test "$COUNT" -eq 4
+
+      - name: Lint syntax
+        run: npm run lint
+
+      - name: Build check
+        run: npm run build
+
+      - name: Run full test suite
+        run: npm test
