@@ -7,6 +7,7 @@ import {
   diagnoseCapitalProtectionLock,
 } from './_lib/constants.js';
 import { createExecutionRouter } from './_lib/execution.js';
+import { createBitgetDemoAdapter, readDemoOverview } from './_lib/bitgetAdapter.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { fetchOrderFlowSnapshot } from './_lib/market.js';
 import { getRuntime } from './_lib/runtime.js';
@@ -90,6 +91,14 @@ export function createBotHandler(deps = {}) {
           version: APP_VERSION,
           executionHealth: computeBotExecutionHealth(null, now),
         });
+      }
+
+      // Independent read-only Demo inventory, even when the execution router is in Paper mode.
+      if (req.method === 'GET' && action === 'demo-overview') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const overview = await readDemoOverview(deps.demoOverviewAdapter || createBitgetDemoAdapter(), now);
+        return sendJson(res, 200, { ...overview, activeMode: executionRouter.mode, version: APP_VERSION });
       }
 
       // GET /api/bot?action=bitget-diagnostics — Authenticated read-only connectivity check (zero secrets, no orders)
