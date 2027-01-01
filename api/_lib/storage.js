@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { neon } from '@neondatabase/serverless';
 import {
   BOT_EXEC_LEASE_TTL_MS,
@@ -149,6 +150,12 @@ export function createStorage(options = {}) {
   let memory = defaultLocalStore(Date.now(), runtimeMode);
   let mutex = Promise.resolve();
   let schemaCache = null;
+  const modeContext = new AsyncLocalStorage();
+  function transaction(queries) {
+    const token = modeContext.getStore();
+    if (!token) return sql.transaction(queries);
+    return sql.transaction([sql`SELECT set_config('app.mode_operation', ${token}, true)`, ...queries]).then(rows => rows.slice(1));
+  }
 
   function withMutex(fn) {
     const run = mutex.then(fn, fn);
@@ -315,7 +322,7 @@ export function createStorage(options = {}) {
   async function ensureInitialRowsNeon() {
     const now = Date.now();
     const state = defaultWorkspaceState(now);
-    await sql.transaction([
+    await transaction([
       sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
       sql`INSERT INTO nexo.paper_workspace (owner_id, state_json, imported_event_keys, revision, updated_at)
           VALUES (${DEFAULT_OWNER_ID}, ${JSON.stringify(state)}::jsonb, '[]'::jsonb, 1, ${now})
@@ -564,12 +571,82 @@ export function createStorage(options = {}) {
     });
   }
 
+  // ---------- Mode control (Neon only; optional additive migration) ----------
+  async function getModeControl() {
+    await init();
+    assertDatabaseAvailable();
+    if (!sql) return { supported: false, activeMode: null };
+    try {
+      const [, rows] = await transaction([
+        sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+        sql`SELECT mode_active, mode_profiles, mode_token IS NOT NULL AS busy, mode_started_at
+              FROM nexo.paper_workspace WHERE owner_id = ${DEFAULT_OWNER_ID}`,
+      ]);
+      if (!rows.length) throw Error('Workspace missing');
+      const row = rows[0];
+      return { supported: true, activeMode: row.mode_active || null, profiles: row.mode_profiles || {}, busy: row.busy === true, startedAt: row.mode_started_at };
+    } catch (err) {
+      if (err?.code === '42703') return { supported: false, activeMode: null };
+      throw err;
+    }
+  }
+  async function acquireModeOperation(now = Date.now()) {
+    const control = await getModeControl();
+    if (!control.supported) return { supported: false, acquired: true, token: null };
+    const token = crypto.randomUUID();
+    const [, rows] = await transaction([
+      sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+      sql`UPDATE nexo.paper_workspace SET mode_token = ${token}, mode_started_at = ${now}
+            WHERE owner_id = ${DEFAULT_OWNER_ID} AND mode_token IS NULL
+            RETURNING mode_active`,
+    ]);
+    return { supported: true, acquired: rows.length === 1, token, activeMode: rows[0]?.mode_active || null };
+  }
+  async function releaseModeOperation(token) {
+    if (!token) return;
+    await transaction([
+      sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+      sql`UPDATE nexo.paper_workspace SET mode_token = NULL, mode_started_at = NULL
+            WHERE owner_id = ${DEFAULT_OWNER_ID} AND mode_token = ${token}`,
+    ]);
+  }
+  function inModeOperation(token, fn) { return modeContext.run(token, fn); }
+  async function getModeSnapshot() {
+    if (!sql || !modeContext.getStore()) throw Error('Mode operation required');
+    const [, rows, history] = await transaction([
+      sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+      sql`SELECT state_json, imported_event_keys, revision, mode_active, mode_profiles
+            FROM nexo.paper_workspace WHERE owner_id = ${DEFAULT_OWNER_ID}`,
+      sql`SELECT EXISTS(SELECT 1 FROM nexo.execution_orders WHERE owner_id = ${DEFAULT_OWNER_ID}
+                AND status IN ('PENDING','SUBMITTED','OPEN','PARTIAL','UNKNOWN')) AS unresolved,
+            EXISTS(SELECT 1 FROM nexo.execution_orders WHERE owner_id = ${DEFAULT_OWNER_ID}
+                AND execution_mode = 'bitget-demo' AND (status <> 'REJECTED' OR filled_qty <> 0 OR exchange_order_id IS NOT NULL)) AS demo_history`,
+    ]);
+    const row = rows[0];
+    return { state: row.state_json, importedEventKeys: row.imported_event_keys, revision: Number(row.revision), activeMode: row.mode_active, profiles: row.mode_profiles || {}, unresolved: history[0].unresolved, demoHistory: history[0].demo_history };
+  }
+  async function commitModeProfile({ targetMode, profiles, state, importedEventKeys, expectedRevision, now = Date.now() }) {
+    const token = modeContext.getStore();
+    if (!sql || !token || !['paper','bitget-demo'].includes(targetMode)) throw Error('Mode operation required');
+    const [, rows] = await transaction([
+      sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
+      sql`UPDATE nexo.paper_workspace
+          SET mode_active = ${targetMode}, mode_profiles = ${JSON.stringify(profiles)}::jsonb,
+              state_json = ${JSON.stringify(state)}::jsonb, imported_event_keys = ${JSON.stringify(importedEventKeys)}::jsonb,
+              revision = revision + 1, updated_at = ${now}
+          WHERE owner_id = ${DEFAULT_OWNER_ID} AND mode_token = ${token} AND revision = ${expectedRevision}
+            AND EXISTS (SELECT 1 FROM nexo.bot_lock WHERE lock_id = ${BOT_LOCK_ID} AND state = 'STOPPED' AND exec_id IS NULL)
+          RETURNING revision`,
+    ]);
+    return rows.length === 1 ? { ok: true, revision: Number(rows[0].revision) } : { ok: false, error: 'MODE_SWITCH_CONFLICT' };
+  }
+
   // ---------- Workspace (Unified Desktop <-> Mobile Sync) ----------
   async function getWorkspace() {
     await init();
     assertDatabaseAvailable();
     if (sql) {
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`SELECT owner_id, state_json, imported_event_keys, revision, updated_at
             FROM nexo.paper_workspace WHERE owner_id = ${DEFAULT_OWNER_ID} LIMIT 1`,
@@ -630,7 +707,7 @@ export function createStorage(options = {}) {
                   WHERE owner_id = ${DEFAULT_OWNER_ID}
                   RETURNING owner_id, state_json, imported_event_keys, revision, updated_at`,
         ];
-        const [, updated] = await sql.transaction(queries);
+        const [, updated] = await transaction(queries);
         if (!updated.length) {
           const latest = await getWorkspace();
           return {
@@ -770,7 +847,7 @@ export function createStorage(options = {}) {
     await init();
     assertDatabaseAvailable();
     if (sql) {
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`SELECT * FROM nexo.bot_lock WHERE lock_id = ${BOT_LOCK_ID} LIMIT 1`,
       ]);
@@ -987,7 +1064,7 @@ export function createStorage(options = {}) {
         if (!decision.ok) return decision;
         if (decision.idempotent) return { ok: true, idempotent: true, bot: current };
         const n = decision.next;
-        const [, updated] = await sql.transaction([
+        const [, updated] = await transaction([
           sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
           sql`UPDATE nexo.bot_lock
               SET state = ${n.state},
@@ -1041,7 +1118,7 @@ export function createStorage(options = {}) {
     const execId = requestedExecId ? String(requestedExecId).slice(0, 100) : `exec-${now}-${crypto.randomUUID().slice(0, 8)}`;
 
     if (sql) {
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`UPDATE nexo.bot_lock
             SET exec_id = ${execId},
@@ -1100,7 +1177,7 @@ export function createStorage(options = {}) {
     if (!execId || dbFailureError) return false;
     if (sql) {
       try {
-        const [, rows] = await sql.transaction([
+        const [, rows] = await transaction([
           sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
           sql`UPDATE nexo.bot_lock
               SET exec_id = NULL,
@@ -1232,7 +1309,7 @@ export function createStorage(options = {}) {
           );
         }
 
-        const results = await sql.transaction(queries);
+        const results = await transaction(queries);
         const wsUpdated = wsQueryIdx >= 0 ? results[wsQueryIdx] : null;
         const lockUpdated = results[lockQueryIdx];
 
@@ -1385,7 +1462,7 @@ export function createStorage(options = {}) {
       createdAt: now,
     };
     if (sql) {
-      await sql.transaction([
+      await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`INSERT INTO nexo.bot_runtime_log (event_id, owner_id, kind, title, detail, level, created_at)
             VALUES (${event.id}, ${DEFAULT_OWNER_ID}, ${event.kind}, ${event.title}, ${event.detail}, ${event.level}, ${event.createdAt})
@@ -1408,7 +1485,7 @@ export function createStorage(options = {}) {
     assertDatabaseAvailable();
     const safeLimit = Math.min(200, Math.max(1, Number(limit) || 40));
     if (sql) {
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`SELECT event_id, kind, title, detail, level, created_at
             FROM nexo.bot_runtime_log
@@ -1475,7 +1552,7 @@ export function createStorage(options = {}) {
     };
 
     if (sql) {
-      const [, inserted] = await sql.transaction([
+      const [, inserted] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`INSERT INTO nexo.execution_orders (
               client_oid, owner_id, execution_mode, source, action, symbol, side, order_type,
@@ -1554,7 +1631,7 @@ export function createStorage(options = {}) {
         recoveryAttempts: current.recoveryAttempts + (incRecovery ? 1 : 0),
         updatedAt: now,
       };
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`UPDATE nexo.execution_orders
             SET status = ${next.status},
@@ -1601,7 +1678,7 @@ export function createStorage(options = {}) {
     const cid = String(clientOid || '').trim().slice(0, 64);
     if (!cid) return null;
     if (sql) {
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         sql`SELECT * FROM nexo.execution_orders
             WHERE client_oid = ${cid} AND owner_id = ${DEFAULT_OWNER_ID} LIMIT 1`,
@@ -1622,7 +1699,7 @@ export function createStorage(options = {}) {
     const modeFilter = mode && ['paper', 'bitget-demo'].includes(mode) ? mode : null;
 
     if (sql) {
-      const [, rows] = await sql.transaction([
+      const [, rows] = await transaction([
         sql`SELECT set_config('app.user_id', ${DEFAULT_OWNER_ID}, true)`,
         statusList && modeFilter
           ? sql`SELECT * FROM nexo.execution_orders
@@ -1673,7 +1750,7 @@ export function createStorage(options = {}) {
     const cutoff = safeNow - safeWindow;
 
     if (sql) {
-      const [, updated, fetched] = await sql.transaction([
+      const [, updated, fetched] = await transaction([
         sql`INSERT INTO nexo.auth_rate_limits (bucket_key, hits_json, window_ms, max_hits, updated_at)
             VALUES (${safeKey}, '[]'::jsonb, ${safeWindow}, ${safeMax}, ${safeNow})
             ON CONFLICT (bucket_key) DO NOTHING`,
@@ -1901,6 +1978,12 @@ export function createStorage(options = {}) {
     revokeSessionById,
     revokeSessionByTokenHash,
     getWorkspace,
+    getModeControl,
+    acquireModeOperation,
+    releaseModeOperation,
+    inModeOperation,
+    commitModeProfile,
+    getModeSnapshot,
     saveWorkspace,
     importLegacyWorkspace,
     getBotLock,
