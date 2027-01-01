@@ -97,7 +97,7 @@ assert.equal(shouldTriggerLimitClose({ side: 1, limitPrice: 100, reduceOnly: fal
 // 4. API integration tests with expired session (> 48h) — closing risk MUST still work!
 const now = Date.now();
 const rawToken = 'tok_adv_close_test_1234567890';
-const expiredCreatedAt = now - AUTH_MAX_AGE_MS - 60_000;
+let expiredCreatedAt = now - AUTH_MAX_AGE_MS - 60_000;
 const initialWs = {
   revision: 1,
   state: sanitizeWorkspaceState({
@@ -128,6 +128,8 @@ const memStorage = {
     };
   },
   async touchSession() {},
+  botState: "STOPPED",
+  async getBotLock() { return {state:this.botState}; },
   async getWorkspace() {
     return structuredClone(this.ws);
   },
@@ -265,6 +267,29 @@ assert.equal(pcClamp.status, 200);
 assert.equal(pcClamp.data.closedFull, true);
 assert.equal(pcClamp.data.remainingQty, 0);
 assert.equal(memStorage.ws.state.positions.Bot, null);
+
+// Settings must never overwrite demo cash/history; require fresh auth, inactive BOT, exact revision.
+const strat={...defaultWorkspaceState(now).strategy,pair:'BTCUSDT',frame:'1H',marginMode:'cross'};
+const revisionBefore=memStorage.ws.revision;
+assert.equal((await callApi('strategy-settings',{strategy:strat,expectedRevision:revisionBefore})).status,403);
+expiredCreatedAt=now;
+memStorage.botState='RUNNING';
+assert.equal((await callApi('strategy-settings',{strategy:strat,expectedRevision:revisionBefore})).status,409);
+memStorage.botState='STOPPED';
+assert.equal((await callApi('strategy-settings',{strategy:{...strat,lev:31},expectedRevision:revisionBefore})).status,400);
+assert.equal((await callApi('strategy-settings',{strategy:strat,expectedRevision:revisionBefore-1})).status,409);
+const beforeSettings=structuredClone(memStorage.ws.state);
+const settings=await callApi('strategy-settings',{strategy:strat,expectedRevision:revisionBefore,base:999,cash:999,logs:[]});
+assert.equal(settings.status,200);
+assert.equal(memStorage.ws.state.pair,'BTCUSDT');
+assert.equal(memStorage.ws.state.frame,'1H');
+assert.equal(memStorage.ws.state.base,beforeSettings.base);
+assert.equal(memStorage.ws.state.cash,beforeSettings.cash);
+assert.deepEqual(memStorage.ws.state.logs,beforeSettings.logs);
+assert.deepEqual(memStorage.ws.state.positions,beforeSettings.positions);
+const badPair=await callApi('place-chart-order',{pair:'ZECUSDT',side:1,price:100,margin:1,lev:5,stop:99.6,target:101});
+assert.equal(badPair.status,409);
+console.log('Cloud strategy-settings: expiry, BOT lock, ranges, revision, cash/history preservation, market mismatch PASS');
 
 // 5. Static safety invariants
 assert.equal(PAPER_ONLY, true);

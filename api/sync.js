@@ -1,6 +1,8 @@
 import { authenticateRequest } from './_lib/auth.js';
 import {
   APP_VERSION,
+  ALLOWED_SYMBOLS,
+  ALLOWED_FRAMES,
   LIVE_TRADING_ENABLED,
   PAPER_ONLY,
   computeBotExecutionHealth,
@@ -115,6 +117,40 @@ export function createSyncHandler(deps = {}) {
           workspace: saved.workspace,
           serverNow: now,
         });
+      }
+
+      // Save settings only; never accept a client-provided account balance, positions or journal.
+      if (req.method === 'POST' && action === 'strategy-settings') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const input = body.strategy;
+        const ws = await storage.getWorkspace();
+        const bot = await storage.getBotLock();
+        if (bot.state !== 'STOPPED' || Object.values(ws.state.positions || {}).some(Boolean)) {
+          return sendJson(res, 409, { ok: false, error: 'SETTINGS_LOCKED', message: 'Dừng BOT và đóng vị thế trước khi đổi cấu hình.' });
+        }
+        if (!input || !ALLOWED_SYMBOLS.includes(input.pair) || !ALLOWED_FRAMES.includes(input.frame) || !['isolated', 'cross'].includes(input.marginMode)) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_STRATEGY', message: 'Cặp, khung hoặc chế độ ký quỹ không hợp lệ.' });
+        }
+        const strategy = { pair: input.pair, frame: input.frame, marginMode: input.marginMode };
+        const ranges = { margin: [1, ws.state.base], lev: [1, 30], fee: [0, .005], tp: [.002, .03], sl: [.002, .03], risk: [.5, 10], target: [.1, 30], early: [5, 50], peak: [5, 50], recover: [1, 20], maxHold: [0, 240] };
+        for (const [key, [min, max]] of Object.entries(ranges)) {
+          const value = input[key];
+          if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+            return sendJson(res, 400, { ok: false, error: 'INVALID_STRATEGY', message: 'Thông số không hợp lệ: ' + key });
+          }
+          strategy[key] = value;
+        }
+        if (strategy.tp <= strategy.fee * 2 || !Number.isInteger(body.expectedRevision)) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_STRATEGY', message: 'TP phải lớn hơn phí hai chiều và revision phải hợp lệ.' });
+        }
+        const next = { ...ws.state, pair: strategy.pair, frame: strategy.frame, marginMode: strategy.marginMode, strategy };
+        if (next.pair !== ws.state.pair || next.frame !== ws.state.frame) {
+          next.botMeta = { ...ws.state.botMeta, lastBar: 0, lastSignal: 0, pending: 0, signalSide: 0, lastPrice: null, lastQuoteAt: null };
+        }
+        const saved = await storage.saveWorkspace(next, { expectedRevision: body.expectedRevision, now });
+        if (!saved.ok) return sendJson(res, saved.status || 409, saved);
+        return sendJson(res, 200, { ok: true, workspace: saved.workspace, serverNow: now });
       }
 
       // POST /api/sync?action=guardian-settings — Configure AI Position Guardian mode (hedge defaults OFF)
@@ -597,19 +633,23 @@ export function createSyncHandler(deps = {}) {
         const side = Number(body.side);
         const entry = Number(body.price);
         const margin = Number(body.margin);
-        const lev = Math.min(30, Math.max(1, Number(body.lev || 5)));
+        const lev = Number(body.lev ?? 5);
         const sl = Number(body.stop);
         const tp = Number(body.target);
         if (![1, -1].includes(side)) {
           return sendJson(res, 400, { ok: false, error: 'INVALID_SIDE', message: 'Chiều lệnh phải là LONG hoặc SHORT.' });
         }
-        if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(margin) || margin < 1) {
+        if (!Number.isFinite(entry) || entry <= 0 || !Number.isFinite(margin) || margin < 1 || !Number.isFinite(lev) || lev < 1 || lev > 30) {
           return sendJson(res, 400, { ok: false, error: 'INVALID_ORDER', message: 'Giá hoặc ký quỹ không hợp lệ.' });
         }
         if (!Number.isFinite(sl) || !Number.isFinite(tp) || side * (entry - sl) <= 0 || side * (tp - entry) <= 0) {
           return sendJson(res, 400, { ok: false, error: 'INVALID_SL_TP', message: 'Mức SL/TP không đúng chiều lệnh.' });
         }
         const ws = await storage.getWorkspace();
+        if ((body.pair && body.pair !== ws.state.pair) || (body.marginMode && !['isolated', 'cross'].includes(body.marginMode))) {
+          return sendJson(res, 409, { ok: false, error: 'CONFIG_MISMATCH', message: 'Cặp giao dịch hoặc ký quỹ không khớp Cloud.' });
+        }
+
         if (ws.state.positions['Thủ công']) {
           return sendJson(res, 409, { ok: false, error: 'POSITION_EXISTS', message: 'Đã có vị thế Thủ công đang mở.' });
         }
@@ -657,7 +697,7 @@ export function createSyncHandler(deps = {}) {
             ...nextState.strategy,
             margin,
             lev,
-            mode: nextState.marginMode || 'isolated',
+            mode: body.marginMode || nextState.marginMode || 'isolated',
             manualProtection: { stop: sl, target: tp },
           },
         };

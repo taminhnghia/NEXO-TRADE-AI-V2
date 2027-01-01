@@ -440,7 +440,7 @@
           class: state.orderType === 'limit' ? 'limit' : 'danger',
           id: 'nexoPcConfirm',
           text: state.orderType === 'limit' ? 'Đặt Limit đóng' : 'Xác nhận đóng',
-          onclick: () => {
+          onclick: async () => {
             const qtyVal = state.customQty !== '' ? Number(state.customQty) : null;
             if (qtyVal !== null && (!Number.isFinite(qtyVal) || qtyVal <= 0)) {
               state.error = 'Khối lượng đóng phải lớn hơn 0.';
@@ -453,7 +453,7 @@
               render();
               return;
             }
-            const res = bridge?.closePositionAdvanced?.({
+            const res = await bridge?.closePositionAdvanced?.({
               source: selectedPos.source,
               ratio: qtyVal === null ? state.ratio : undefined,
               qty: qtyVal !== null ? qtyVal : undefined,
@@ -548,8 +548,8 @@
             class: 'danger',
             disabled: summary.count === 0 || !bridge?.coords?.fresh,
             text: `Đóng ${summary.count} vị thế`,
-            onclick: () => {
-              const res = bridge?.batchClosePositions?.({
+            onclick: async () => {
+              const res = await bridge?.batchClosePositions?.({
                 group: state.group,
                 closeId: makeCloseId('grp'),
                 reason: `Đóng theo nhóm ${state.group} (Reduce-Only)`,
@@ -576,8 +576,9 @@
               el('button', {
                 type: 'button',
                 text: 'Hủy',
-                onclick: () => {
-                  bridge?.cancelLimitClose?.(o.id);
+                onclick: async () => {
+                  const r=await bridge?.cancelLimitClose?.(o.id);
+                  if(!r?.ok)state.error=r?.message||'Không thể hủy lệnh.';
                   render();
                 },
               }),
