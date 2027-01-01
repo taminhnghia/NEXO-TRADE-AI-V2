@@ -406,6 +406,22 @@ async function run() {
     assert.equal(replayRes.body.idempotent, true);
     assert.equal(exState.placeCount, replayBefore, 'Cold-start replay must NOT hit exchange placeOrder again');
 
+    // Mode isolation: a Paper router must never erase exchange-backed positions.
+    const wrongModeSync = createSyncHandler({ storage: storage3, executionRouter: createExecutionRouter({ mode: 'paper', storage: storage3, nowFn: now }), now });
+    const protectedBefore = await storage3.getWorkspace();
+    const wrongClose = mockRes();
+    await wrongModeSync(mockReq({ method: 'POST', action: 'partial-close', headers: authHeaders, body: { source: 'Thủ công', ratio: 1, price: 102, closeId: 'wrong_mode_close' } }), wrongClose);
+    assert.equal(wrongClose.statusCode, 409);
+    assert.equal(wrongClose.body.error, 'DEMO_MODE_REQUIRED_FOR_CLOSE');
+    const overwrite = mockRes();
+    const changedState = structuredClone(protectedBefore.state);
+    changedState.positions['Thủ công'] = null;
+    await wrongModeSync(mockReq({ method: 'PUT', action: 'state', headers: authHeaders, body: { state: changedState, expectedRevision: protectedBefore.revision } }), overwrite);
+    assert.equal(overwrite.statusCode, 409);
+    assert.equal(overwrite.body.error, 'DEMO_WORKSPACE_SERVER_MANAGED');
+    const protectedAfter = await storage3.getWorkspace();
+    assert.deepEqual(protectedAfter.state.positions['Thủ công'], protectedBefore.state.positions['Thủ công']);
+
     // 3. Manual Limit Close + Cancel on Bitget Demo (reduce-only)
     const lmtRes = mockRes();
     await sync3(
@@ -420,6 +436,12 @@ async function run() {
     assert.equal(lmtRes.statusCode, 200);
     assert.equal(lmtRes.body.executionMode, 'bitget-demo');
     assert.ok(lmtRes.body.order.exchangeOrderId);
+
+    const wrongCancel = mockRes();
+    await wrongModeSync(mockReq({ method: 'POST', action: 'cancel-limit-close', headers: authHeaders, body: { id: lmtRes.body.order.id } }), wrongCancel);
+    assert.equal(wrongCancel.statusCode, 409);
+    assert.equal(wrongCancel.body.error, 'DEMO_CANCEL_REQUIRES_EXCHANGE');
+    assert.ok((await storage3.getWorkspace()).state.pendingCloseOrders.some(o => o.id === lmtRes.body.order.id));
 
     const cancelRes = mockRes();
     await sync3(
