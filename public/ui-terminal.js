@@ -484,7 +484,7 @@
         el('button', {class:`btn ${active==='bitget-demo'?'primary':''}`,type:'button',disabled:disabled||active==='bitget-demo',text:active==='bitget-demo'?'Bitget Demo ✓':'Bitget Demo',onclick:()=>changeMode('bitget-demo')})
       ]),
       el('span',{text:active ? (en?'Simulated funds only; live orders disabled.':'Chỉ dùng tiền mô phỏng; giao dịch thật đã tắt.') : (en?'Choose Paper to keep the existing local ledger.':'Chọn Paper để dùng sổ mô phỏng hiện có.')}),
-      ...(modeMessage ? [el('span',{class:'bad',text:modeMessage,role:'alert'})] : [])
+      ...(modeMessage ? [el('div',{class:'notice',role:'status'},[el('span',{text:(en?'Profile switch not completed: ':'Chưa chuyển hồ sơ: ')+modeMessage}),el('button',{class:'btn',type:'button',text:en?'Dismiss':'Đóng thông báo',onclick:()=>{modeMessage='';renderAccountDashboard();}})])] : [])
     );
   }
 
