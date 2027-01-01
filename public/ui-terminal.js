@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V6.0 Turbo — Terminal UI Shell (Auth Gate, Emergency Stop, Strategy Lab, VI/EN, Theme, Daily Report).
+  // NEXO Trade AI V6.1.1 — Terminal UI Shell (Auth Gate, Emergency Stop, Strategy Lab, VI/EN, Theme, Daily Report).
   // Zero innerHTML. Paper Trading ONLY (LIVE_TRADING_ENABLED = false).
 
   const LANG_KEY = 'nexo-lang-v1';

@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V5.9.3 — Neon-authoritative account and Cloud BOT controls.
+  // NEXO Trade AI V6.1.1 — Neon-authoritative account and Cloud BOT controls.
   // Never import browser demo trading state into the Cloud automatically.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
   const AUTH_WARN_MS = 6 * 60 * 60 * 1000;
@@ -26,9 +26,36 @@
   let pendingPull = null;
   let ready = false;
   let mutation = false;
+  let authSubmitting = false;
+  let statusReqSeq = 0;
+  let draftEmail = '';
+  let draftPassword = '';
+  let draftReauthPassword = '';
+  let activeAuthField = null;
+  let activeAuthSelStart = null;
+  let activeAuthSelEnd = null;
 
   function publish() {
     window.dispatchEvent(new CustomEvent('nexo-cloud-state', { detail: { ready, workspace: ready ? state.sync : null, bot: ready ? state.bot : null, executionHealth: ready ? state.executionHealth : null } }));
+  }
+  function notifyAuthChanged() {
+    window.dispatchEvent(new CustomEvent('nexo-auth-changed', {
+      detail: {
+        authenticated: state.auth?.authenticated === true,
+        sessionId: state.auth?.sessionId || null,
+        authExpired48h: state.auth?.authExpired48h === true,
+      },
+    }));
+  }
+  function formatApiError(r, fallback) {
+    const statusLabel = Number(r?.status) > 0 ? `HTTP ${r.status}` : 'NETWORK';
+    const rawCode = typeof r?.data?.error === 'string' && /^[A-Z0-9_:-]{2,64}$/i.test(r.data.error)
+      ? r.data.error.toUpperCase()
+      : '';
+    const msg = typeof r?.data?.message === 'string' && r.data.message.trim()
+      ? r.data.message.trim()
+      : fallback;
+    return `${rawCode ? `[${statusLabel} · ${rawCode}]` : `[${statusLabel}]`} ${msg}`;
   }
   function acceptWorkspace(ws) {
     if (ws?.state && (!state.sync || Number(ws.revision) >= Number(state.sync.revision))) state.sync = ws;
@@ -79,24 +106,47 @@
   }
 
   async function api(url, opts = {}) {
+    const { skipAuth = false, ...fetchOpts } = opts;
     const headers = {
       ...CSRF_HEADER,
-      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
-      ...(opts.headers || {}),
+      ...(fetchOpts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(!skipAuth && bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}),
+      ...(fetchOpts.headers || {}),
     };
     let res;
-    try { res = await fetch(url, {
-      ...opts,
-      credentials: 'same-origin',
-      headers,
-      body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
-    });
-    } catch { return { ok: false, status: 0, data: { message: 'Mất kết nối máy chủ. Vui lòng thử lại.' } }; }
-    let data = {};
     try {
-      data = await res.json();
-    } catch {}
+      res = await fetch(url, {
+        ...fetchOpts,
+        credentials: 'same-origin',
+        headers,
+        body: fetchOpts.body && typeof fetchOpts.body !== 'string' ? JSON.stringify(fetchOpts.body) : fetchOpts.body,
+      });
+    } catch {
+      return { ok: false, status: 0, data: { ok: false, error: 'NETWORK_ERROR', message: 'Mất kết nối máy chủ. Vui lòng thử lại.' } };
+    }
+    let rawText = '';
+    try {
+      rawText = await res.text();
+    } catch {
+      return { ok: false, status: res.status, data: { ok: false, error: 'READ_RESPONSE_FAILED', message: 'Không đọc được phản hồi từ máy chủ.' } };
+    }
+    let data = {};
+    if (rawText && rawText.trim()) {
+      try {
+        const parsed = JSON.parse(rawText);
+        data = parsed && typeof parsed === 'object' ? parsed : { ok: false, error: 'INVALID_JSON_RESPONSE', message: 'Phản hồi server không hợp lệ.' };
+      } catch {
+        return {
+          ok: false,
+          status: res.status,
+          data: {
+            ok: false,
+            error: 'INVALID_JSON_RESPONSE',
+            message: `Phản hồi từ server không phải JSON hợp lệ (HTTP ${res.status}).`,
+          },
+        };
+      }
+    }
     return { ok: res.ok, status: res.status, data };
   }
 
@@ -198,14 +248,19 @@
   }
 
   async function refreshStatus() {
-    const r = await api('/api/auth/status');
+    const seq = ++statusReqSeq;
+    const prevAuth = state.auth?.authenticated === true;
+    const r = await api('/api/auth/status', { cache: 'no-store' });
+    if (seq !== statusReqSeq || authSubmitting) return;
     if (!r.ok) {
+      if (r.status === 401) bearerToken = null;
       state.auth = null;
       ready = false;
       publish();
       manageHeartbeat();
       state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
-      setMsg(r.data?.message || 'Không kết nối được server API V5.9.3.', 'bad');
+      setMsg(formatApiError(r, 'Không kết nối được server API V6.1.1.'), 'bad');
+      if (prevAuth) notifyAuthChanged();
       updateButton();
       return;
     }
@@ -219,15 +274,20 @@
       label: r.data.storageLabel,
       connected: r.data.storageConnected,
     };
-    if (r.data.authenticated) {
+    if (r.data.authenticated === true) {
+      if (!prevAuth) notifyAuthChanged();
       await pullSync(true);
     } else {
+      // Clear any stale in-memory bearer token so it cannot override future cookie logins.
+      bearerToken = null;
       state.sync = null;
       state.bot = null;
       state.executionHealth = null;
       state.logs = [];
       ready = false;
       publish();
+      manageHeartbeat();
+      if (prevAuth) notifyAuthChanged();
     }
     updateButton();
     render();
@@ -252,10 +312,11 @@
         state.sync = null; state.bot = null; state.executionHealth = null;
         if (state.auth) state.auth.authenticated = false;
         manageHeartbeat();
+        notifyAuthChanged();
       } else if (r.status === 503) {
         state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối Neon' };
       }
-      if (!silent) setMsg(r.data?.message || 'Không tải được trạng thái Cloud.', 'bad');
+      if (!silent) setMsg(formatApiError(r, 'Không tải được trạng thái Cloud.'), 'bad');
       updateButton();
       render();
       return null;
@@ -359,6 +420,10 @@
     setMsg('Đã thu hồi phiên thiết bị.', 'good');
     if (sessionId === state.auth?.sessionId) {
       bearerToken = null;
+      draftPassword = '';
+      draftReauthPassword = '';
+      if (state.auth) state.auth.authenticated = false;
+      notifyAuthChanged();
       await refreshStatus();
     } else {
       await pullSync(true);
@@ -431,17 +496,41 @@
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V5.9.3…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V6.1.1…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
       return;
     }
 
     if (!auth.authenticated) {
+      const bindField = (node, fieldName, getter, setter) => {
+        node.value = getter();
+        node.setAttribute('data-nexo-field', fieldName);
+        node.addEventListener('input', () => setter(node.value));
+        node.addEventListener('focus', () => {
+          activeAuthField = fieldName;
+          activeAuthSelStart = node.selectionStart;
+          activeAuthSelEnd = node.selectionEnd;
+        });
+        node.addEventListener('keyup', () => {
+          activeAuthSelStart = node.selectionStart;
+          activeAuthSelEnd = node.selectionEnd;
+        });
+        node.addEventListener('click', () => {
+          activeAuthSelStart = node.selectionStart;
+          activeAuthSelEnd = node.selectionEnd;
+        });
+        node.addEventListener('blur', () => {
+          if (activeAuthField === fieldName && !authSubmitting) activeAuthField = null;
+        });
+      };
+
       const emailInput = el('input', {
         class: 'nexo-cs-input',
         type: 'email',
         placeholder: 'email@example.com',
         autocomplete: 'email',
       });
+      bindField(emailInput, 'email', () => draftEmail, (v) => { draftEmail = v; });
+
       const passInput = el('input', {
         class: 'nexo-cs-input',
         type: 'password',
@@ -452,46 +541,73 @@
             : 'Nhập mật khẩu',
         autocomplete: 'off',
       });
+      bindField(passInput, 'password', () => draftPassword, (v) => { draftPassword = v; });
+
       const submit = async () => {
-        const endpoint = auth.needsSetup ? '/api/auth/setup' : '/api/auth/login';
+        if (authSubmitting) return;
+        authSubmitting = true;
         state.loading = true;
+        const emailVal = draftEmail.trim();
+        const passVal = draftPassword;
+        const endpoint = auth.needsSetup ? '/api/auth/setup' : '/api/auth/login';
         render();
-        const r = await api(endpoint, {
-          method: 'POST',
-          body: { email: emailInput.value.trim(), password: passInput.value },
-        });
-        state.loading = false;
-        if (!r.ok) {
-          setMsg(r.data?.message || 'Đăng nhập thất bại.', 'bad');
-          return;
+        try {
+          const r = await api(endpoint, {
+            method: 'POST',
+            skipAuth: true,
+            body: { email: emailVal, password: passVal },
+          });
+          if (!r.ok || r.data?.ok !== true || r.data?.authenticated !== true) {
+            state.loading = false;
+            authSubmitting = false;
+            setMsg(formatApiError(r, 'Đăng nhập thất bại.'), 'bad');
+            return;
+          }
+          draftPassword = '';
+          activeAuthField = null;
+          bearerToken = r.data.token || null;
+          state.auth = r.data;
+          state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
+          state.loading = false;
+          authSubmitting = false;
+          notifyAuthChanged();
+          setMsg(
+            auth.needsSetup
+              ? 'Đã thiết lập tài khoản & mở phiên 48h (BOT không tự khởi động).'
+              : 'Đăng nhập thành công — hiệu lực mở lệnh 48h (BOT không tự khởi động).',
+            'good'
+          );
+          updateButton();
+          await pullSync(true);
+        } finally {
+          authSubmitting = false;
+          state.loading = false;
         }
-        bearerToken = r.data.token || null;
-        state.auth = r.data;
-        state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : [];
-        setMsg(
-          auth.needsSetup
-            ? 'Đã thiết lập tài khoản & mở phiên 48h (BOT không tự khởi động).'
-            : 'Đăng nhập thành công — hiệu lực mở lệnh 48h (BOT không tự khởi động).',
-          'good'
-        );
-        await pullSync(true);
       };
       passInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !state.loading) submit();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!authSubmitting && !state.loading) submit();
+        }
       });
 
       container.append(
         el('div', { class: 'nexo-cs-card' }, [
           el('h4', {}, [
-            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V5.9.3)' : 'Đăng nhập bảo mật (48h)' }),
+            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V6.1.1)' : 'Đăng nhập bảo mật (48h)' }),
             el('span', { class: 'nexo-cs-badge warn', text: 'PAPER_ONLY' }),
           ]),
           !auth.hasEnvPasscode || auth.needsSetup ? emailInput : null,
           passInput,
           el('button', {
             class: 'nexo-cs-btn primary',
-            disabled: state.loading,
-            text: auth.needsSetup ? 'Tạo tài khoản & khóa thiết lập' : 'Đăng nhập',
+            type: 'button',
+            disabled: state.loading || authSubmitting,
+            text: authSubmitting
+              ? 'Đang xác thực…'
+              : auth.needsSetup
+                ? 'Tạo tài khoản & khóa thiết lập'
+                : 'Đăng nhập',
             onclick: submit,
           }),
           el('div', {
@@ -531,8 +647,11 @@
           text: 'Đăng xuất',
           onclick: async () => {
             const r = await api('/api/auth/logout', { method: 'POST' });
-            if (!r.ok) { setMsg(r.data?.message || "Chưa đăng xuất được.", "bad"); return; }
-            bearerToken = null; ready = false; state.auth = null; state.sync = null; state.bot = null; state.executionHealth = null; publish();
+            if (!r.ok) { setMsg(formatApiError(r, 'Chưa đăng xuất được.'), 'bad'); return; }
+            bearerToken = null; ready = false; draftPassword = ''; draftReauthPassword = ''; activeAuthField = null;
+            state.auth = null; state.sync = null; state.bot = null; state.executionHealth = null;
+            publish();
+            notifyAuthChanged();
             manageHeartbeat();
             setMsg('Đã đăng xuất phiên hiện tại.', 'info');
             await refreshStatus();
@@ -545,9 +664,61 @@
       const rePass = el('input', {
         class: 'nexo-cs-input',
         type: 'password',
+        autocomplete: 'off',
         placeholder: auth.authExpired48h
           ? 'Nhập mật khẩu để gia hạn 48h'
           : 'Nhập mật khẩu để chủ động gia hạn trước hạn',
+      });
+      rePass.value = draftReauthPassword;
+      rePass.setAttribute('data-nexo-field', 'reauth-password');
+      rePass.addEventListener('input', () => { draftReauthPassword = rePass.value; });
+      rePass.addEventListener('focus', () => {
+        activeAuthField = 'reauth-password';
+        activeAuthSelStart = rePass.selectionStart;
+        activeAuthSelEnd = rePass.selectionEnd;
+      });
+      rePass.addEventListener('blur', () => {
+        if (activeAuthField === 'reauth-password' && !authSubmitting) activeAuthField = null;
+      });
+      const submitReauth = async () => {
+        if (authSubmitting) return;
+        authSubmitting = true;
+        state.loading = true;
+        const passVal = draftReauthPassword;
+        render();
+        try {
+          const r = await api('/api/auth/login', {
+            method: 'POST',
+            skipAuth: true,
+            body: { email: auth.email, password: passVal },
+          });
+          if (!r.ok || r.data?.ok !== true || r.data?.authenticated !== true) {
+            state.loading = false;
+            authSubmitting = false;
+            setMsg(formatApiError(r, 'Xác thực lại thất bại.'), 'bad');
+            return;
+          }
+          draftReauthPassword = '';
+          activeAuthField = null;
+          bearerToken = r.data.token || null;
+          state.auth = r.data;
+          state.sessions = Array.isArray(r.data.sessions) ? r.data.sessions : state.sessions;
+          state.loading = false;
+          authSubmitting = false;
+          notifyAuthChanged();
+          setMsg('Đã gia hạn xác thực 48 giờ (BOT vẫn giữ nguyên trạng thái, không tự chạy lại).', 'good');
+          updateButton();
+          await pullSync(true);
+        } finally {
+          authSubmitting = false;
+          state.loading = false;
+        }
+      };
+      rePass.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!authSubmitting && !state.loading) submitReauth();
+        }
       });
       if (auth.authExpired48h) {
         card.append(
@@ -561,21 +732,10 @@
         rePass,
         el('button', {
           class: 'nexo-cs-btn primary',
-          text: 'Xác thực lại 48h',
-          onclick: async () => {
-            const r = await api('/api/auth/login', {
-              method: 'POST',
-              body: { email: auth.email, password: rePass.value },
-            });
-            if (!r.ok) {
-              setMsg(r.data?.message || 'Xác thực lại thất bại.', 'bad');
-              return;
-            }
-            bearerToken = r.data.token || bearerToken;
-            state.auth = r.data;
-            setMsg('Đã gia hạn xác thực 48 giờ (BOT vẫn giữ nguyên trạng thái, không tự chạy lại).', 'good');
-            await pullSync(true);
-          },
+          type: 'button',
+          disabled: state.loading || authSubmitting,
+          text: authSubmitting ? 'Đang xác thực…' : 'Xác thực lại 48h',
+          onclick: submitReauth,
         })
       );
     }
@@ -759,6 +919,15 @@
     renderSyncCard(body);
     renderSessionsCard(body);
     renderLogsCard(body);
+    if (activeAuthField) {
+      const restore = body.querySelector(`[data-nexo-field="${activeAuthField}"]`);
+      if (restore && typeof restore.focus === 'function') {
+        restore.focus();
+        if (typeof restore.setSelectionRange === 'function' && activeAuthSelStart != null && activeAuthSelEnd != null) {
+          try { restore.setSelectionRange(activeAuthSelStart, activeAuthSelEnd); } catch {}
+        }
+      }
+    }
   }
 
   function mount() {
@@ -788,10 +957,10 @@
 
     const panel = el(
       'section',
-      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V5.9.3' },
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V6.1.1' },
       [
         el('div', { class: 'nexo-cs-head' }, [
-          el('strong', { text: 'NEXO V5.9.3 · Cloud & BOT' }),
+          el('strong', { text: 'NEXO V6.1.1 · Cloud & BOT' }),
           el('button', {
             type: 'button',
             class: 'nexo-cs-btn',
@@ -836,9 +1005,9 @@
     refreshStatus();
     pollTimer = setInterval(() => {
       updateButton();
-      if (state.auth?.authenticated && !mutation && !state.loading) {
-        // Do not replace a password field while TIM is typing.
-        if (document.activeElement?.type === 'password') return;
+      if (state.auth?.authenticated && !mutation && !state.loading && !authSubmitting) {
+        // Do not replace an auth field while TIM is typing.
+        if (activeAuthField || document.activeElement?.type === 'password' || document.activeElement?.hasAttribute?.('data-nexo-field')) return;
         pullSync(true);
       }
     }, 15_000);

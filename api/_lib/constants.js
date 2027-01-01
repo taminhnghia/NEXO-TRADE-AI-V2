@@ -1,7 +1,7 @@
-export const APP_VERSION = '6.0.0';
+export const APP_VERSION = '6.1.1';
 export const BASELINE_VERSION = '5.8.4';
 
-// Hard safety invariants — live exchange execution is permanently OFF in V6.0 Turbo.
+// Hard safety invariants — live exchange execution is permanently OFF in V6.1.1.
 export const PAPER_ONLY = true;
 export const LIVE_TRADING_ENABLED = false;
 export const EXECUTION_MODES = ['paper', 'bitget-demo', 'live'];
@@ -56,7 +56,7 @@ export function defaultStrategy() {
 
 export function defaultWorkspaceState(now = Date.now()) {
   return {
-    schemaVersion: '5.9.0',
+    schemaVersion: '6.1.1',
     base: 100,
     cash: 100,
     closed: 0,

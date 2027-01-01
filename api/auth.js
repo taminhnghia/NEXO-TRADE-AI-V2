@@ -13,7 +13,7 @@ import {
   verifyEnvPasscode,
   verifyPassword,
 } from './_lib/auth.js';
-import { getAction, readJsonBody, sendJson } from './_lib/http.js';
+import { getAction, parseApiPath, readJsonBody, sendJson } from './_lib/http.js';
 import { checkDistributedRateLimit, createRateLimiter } from './_lib/rateLimit.js';
 import { getRuntime } from './_lib/runtime.js';
 
@@ -32,6 +32,20 @@ export function createAuthHandler(deps = {}) {
     }
     const action = req._nexoAction || getAction(req, req.method === 'DELETE' ? 'revoke' : 'status');
     const body = await readJsonBody(req);
+    if (req._nexoPayloadTooLarge) {
+      return sendJson(res, 413, {
+        ok: false,
+        error: 'PAYLOAD_TOO_LARGE',
+        message: 'Payload vượt quá giới hạn 4MB.',
+      });
+    }
+    if (req._nexoInvalidJson && req.method !== 'GET' && req.method !== 'HEAD') {
+      return sendJson(res, 400, {
+        ok: false,
+        error: 'INVALID_JSON',
+        message: 'Dữ liệu JSON gửi lên không hợp lệ.',
+      });
+    }
     const now = deps.now ? deps.now() : Date.now();
     const storageInfo = storage.getInfo();
     if (storageInfo.backend === 'neon-postgres' && !storageInfo.connected) {
@@ -93,13 +107,13 @@ export function createAuthHandler(deps = {}) {
           message: 'Tài khoản quản trị đã được thiết lập trước đó. Vui lòng đăng nhập.',
         });
       }
-      const email = normalizeEmail(body.email);
-      const password = String(body.password || '');
+      const email = normalizeEmail(typeof body.email === 'string' ? body.email : '');
+      const password = typeof body.password === 'string' ? body.password : '';
       if (!isValidEmail(email)) {
-        return sendJson(res, 400, { error: 'INVALID_EMAIL', message: 'Email không hợp lệ.' });
+        return sendJson(res, 400, { ok: false, error: 'INVALID_EMAIL', message: 'Email không hợp lệ.' });
       }
       if (password.length < 8 || password.length > 128) {
-        return sendJson(res, 400, { error: 'INVALID_PASSWORD', message: 'Mật khẩu cần tối thiểu 8 ký tự.' });
+        return sendJson(res, 400, { ok: false, error: 'INVALID_PASSWORD', message: 'Mật khẩu cần tối thiểu 8 ký tự.' });
       }
       const { hash, salt } = hashPassword(password);
       const claimed = await storage.claimAuthConfig({ email, passwordHash: hash, salt, claimedAt: now });
@@ -110,7 +124,7 @@ export function createAuthHandler(deps = {}) {
       const deviceLabel = parseDeviceLabel(req);
       const session = await storage.createSession({ tokenHash, sessionId, email, deviceLabel, now });
       setSessionCookie(res, req, token);
-      await storage.appendLog('AUTH', 'Thiết lập tài khoản bảo mật V5.9.0', `${email} · ${deviceLabel}`, 'good', now);
+      await storage.appendLog('AUTH', 'Thiết lập tài khoản bảo mật V6.1.1', `${email} · ${deviceLabel}`, 'good', now);
       return sendJson(res, 201, {
         ok: true,
         token,
@@ -142,16 +156,18 @@ export function createAuthHandler(deps = {}) {
           retryAfterSec: rl.retryAfterSec,
         });
       }
-      const email = normalizeEmail(body.email || 'owner@local');
-      const password = String(body.password || '');
+      const rawEmail = typeof body.email === 'string' ? body.email : '';
+      const email = normalizeEmail(rawEmail || 'owner@local');
+      const password = typeof body.password === 'string' ? body.password : '';
       if (!password) {
-        return sendJson(res, 400, { error: 'MISSING_PASSWORD', message: 'Vui lòng nhập mật khẩu hoặc passcode.' });
+        return sendJson(res, 400, { ok: false, error: 'MISSING_PASSWORD', message: 'Vui lòng nhập mật khẩu hoặc passcode.' });
       }
 
       const authConfig = await storage.getAuthConfig();
       const hasEnv = !!getEnvPasscode();
       if (!hasEnv && !authConfig) {
         return sendJson(res, 409, {
+          ok: false,
           error: 'SETUP_REQUIRED',
           message: 'Chưa có mật khẩu quản trị. Hãy hoàn tất thiết lập lần đầu.',
         });
@@ -164,14 +180,14 @@ export function createAuthHandler(deps = {}) {
         verified = verifyEnvPasscode(password);
         resolvedEmail = isValidEmail(email) ? email : authConfig?.email || 'admin@nexotrade.local';
       } else if (authConfig) {
-        const emailMatch = !body.email || email === normalizeEmail(authConfig.email);
+        const emailMatch = !rawEmail.trim() || email === normalizeEmail(authConfig.email);
         verified = emailMatch && verifyPassword(password, authConfig.passwordHash, authConfig.salt);
         resolvedEmail = authConfig.email;
       }
 
       if (!verified) {
-        await storage.appendLog('AUTH', 'Đăng nhập thất bại', `${resolvedEmail.slice(0, 80)}`, 'warn', now).catch(() => {});
-        return sendJson(res, 401, { error: 'INVALID_CREDENTIALS', message: 'Email hoặc mật khẩu không chính xác.' });
+        await storage.appendLog('AUTH', 'Đăng nhập thất bại', `${resolvedEmail.slice(0, 80)}`, 'bad', now).catch(() => {});
+        return sendJson(res, 401, { ok: false, error: 'INVALID_CREDENTIALS', message: 'Email hoặc mật khẩu không chính xác.' });
       }
 
       const { token, tokenHash, sessionId } = createSessionToken();
@@ -210,9 +226,10 @@ export function createAuthHandler(deps = {}) {
     if ((req.method === 'DELETE' || (req.method === 'POST' && action === 'revoke'))) {
       const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
       if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
-      const targetId = String(req.params?.sessionId || req.query?.sessionId || body.sessionId || '').trim();
+      const pathSessionId = req.url ? parseApiPath(req.url).sessionId : null;
+      const targetId = String(req.params?.sessionId || req.query?.sessionId || pathSessionId || body.sessionId || '').trim();
       if (!targetId) {
-        return sendJson(res, 400, { error: 'MISSING_SESSION_ID', message: 'Thiếu mã phiên cần thu hồi.' });
+        return sendJson(res, 400, { ok: false, error: 'MISSING_SESSION_ID', message: 'Thiếu mã phiên cần thu hồi.' });
       }
       const revoked = await storage.revokeSessionById(targetId, now);
       if (!revoked) {
