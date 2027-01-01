@@ -246,7 +246,7 @@
     if (sh) sh.textContent = t('shortBtn');
     const rTitle = document.querySelector('.tradeRail .railHeader h2');
     if (rTitle) rTitle.textContent = t('tradeTitle');
-    const pTitle = document.querySelector('.tradeRail .railPositionTitle h2');
+    const pTitle = document.getElementById('fPositionTitle');
     if (pTitle) pTitle.textContent = t('posTitle');
     const labTitle = document.getElementById('strategyLabTitle');
     if (labTitle) labTitle.textContent = t('labTitle');
@@ -484,7 +484,7 @@
         el('button', {class:`btn ${active==='bitget-demo'?'primary':''}`,type:'button',disabled:disabled||active==='bitget-demo',text:active==='bitget-demo'?'Bitget Demo ✓':'Bitget Demo',onclick:()=>changeMode('bitget-demo')})
       ]),
       el('span',{text:active ? (en?'Simulated funds only; live orders disabled.':'Chỉ dùng tiền mô phỏng; giao dịch thật đã tắt.') : (en?'Choose Paper to keep the existing local ledger.':'Chọn Paper để dùng sổ mô phỏng hiện có.')}),
-      ...(modeMessage ? [el('div',{class:'notice',role:'status'},[el('span',{text:(en?'Profile switch not completed: ':'Chưa chuyển hồ sơ: ')+modeMessage}),el('button',{class:'btn',type:'button',text:en?'Dismiss':'Đóng thông báo',onclick:()=>{modeMessage='';renderAccountDashboard();}})])] : [])
+      ...(modeMessage ? [el('div',{class:'notice nexo-profile-switch-warning',role:'status'},[el('span',{text:(en?'Profile switch not completed: ':'Chưa chuyển hồ sơ: ')+modeMessage}),el('button',{class:'btn',type:'button','aria-label':en?'Dismiss profile switch message':'Ẩn thông báo chuyển hồ sơ',text:en?'Hide':'Ẩn',onclick:()=>{modeMessage='';renderAccountDashboard();}})])] : [])
     );
   }
 
