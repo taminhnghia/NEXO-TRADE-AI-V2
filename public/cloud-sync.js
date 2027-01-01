@@ -545,6 +545,10 @@
 
   async function tradeAction(action, detail = {}) {
     if (!ready || !state.auth?.authenticated || mutation || state.loading) return { ok: false, message: 'Cloud chưa sẵn sàng hoặc đang xử lý thao tác khác.' };
+    if (action === 'place-chart-order') {
+      const block = window.NexoTerminalUI?.getEntryBlock?.(detail.pair || state.sync?.state?.pair);
+      if (block) return { ok: false, message: block };
+    }
     mutation = true;
     const sessionId = state.auth.sessionId;
     try {
@@ -565,6 +569,10 @@
 
   async function sendBotAction(action, extra = {}) {
     if (state.loading || mutation || (!ready && !['stop', 'pause', 'emergency-stop'].includes(action))) return { ok: false, message: 'Cloud chưa sẵn sàng.' };
+    if (['start', 'resume'].includes(action)) {
+      const block = window.NexoTerminalUI?.getEntryBlock?.(state.sync?.state?.pair);
+      if (block) return { ok: false, message: block };
+    }
     state.loading = true;
     render();
     const r = await api(`/api/bot/${action}`, {
