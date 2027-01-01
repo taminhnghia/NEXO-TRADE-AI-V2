@@ -61,7 +61,8 @@ const unreal=(p)=>fresh()?(p?P.pnl(p,markPrice()):P.unreal(active(),markPrice())
 function liquidation(p){return p.cfg.mode==='cross'?P.crossPool(cash,active(),markPrice()||p.entry).price:window.NexoMarginMode.liquidation({entry:p.entry,qty:p.qty,side:p.side,mode:p.cfg.mode,cash,margin:p.margin})}
 function paintQuote(){let q=fresh()?quote:null;for(let [id,n] of [['fPrice',q?.p],['fMark',q?.mark],['fBid',q?.b],['fAsk',q?.a]])set(id,Number.isFinite(n)&&n>0?format(n):'—');set('fFunding',q&&Number.isFinite(q.funding)?(q.funding*100).toFixed(4)+'%':'—');set('fFresh',q?'Giá thật · '+q.transport+' · '+new Date(q.ts).toLocaleTimeString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})+' ICT':'Không có giá mới — không khớp lệnh ảo')}
 function renderDemoPreflight(block){
- const ui=window.NexoTerminalUI,mode=ui?.getExecutionMode?.(),overview=ui?.getDemoPreflight?.(),demo=mode==='bitget-demo';
+ const ui=window.NexoTerminalUI;if(!ui||!document.documentElement)return;
+ const mode=ui.getExecutionMode?.(),overview=ui.getDemoPreflight?.(),demo=mode==='bitget-demo';
  const status=$('demoTradeStatus'),balance=$('demoTradeBalance'),refresh=$('demoTradeRefresh'),save=$('demoTradeSave');
  if(!status||!balance||!refresh||!save)return;
  const item=overview?.symbols?.find(x=>x.symbol===pair),supported=overview?.symbols?.filter(x=>x.status==='supported').map(x=>x.symbol)||[];
