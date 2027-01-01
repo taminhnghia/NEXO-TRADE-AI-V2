@@ -26,7 +26,13 @@ export async function switchExecutionMode({ storage, targetMode, configuredMode,
   if (bot.state !== 'STOPPED' || bot.execId) return reject('BOT_NOT_STOPPED', 'Cần dừng BOT và chờ kết thúc nhịp hiện tại.');
   if (!flatLocal(snapshot.state) || snapshot.unresolved) return reject('LOCAL_EXPOSURE', 'Cần đóng/đối soát toàn bộ vị thế và lệnh chưa xác định trước khi chuyển chế độ.');
   if (!snapshot.activeMode && snapshot.demoHistory) return reject('LEGACY_PROVENANCE_UNKNOWN', 'Sổ cũ có lịch sử Bitget Demo; cần đối soát trước khi phân loại, không tự chuyển lịch sử.');
-  if (configuredMode === 'bitget-demo' || targetMode === 'bitget-demo' || snapshot.activeMode === 'bitget-demo') {
+  // Adopting the legacy Paper ledger is a local initialization, not an exchange
+  // mode exit: no accepted Demo order, unresolved order or local position exists.
+  // It must remain usable even if Bitget is unfunded/offline. Never touch any
+  // independently held exchange exposure. Subsequent Demo transitions still
+  // require the full read-only exchange exposure check.
+  const adoptingLegacyPaper = !snapshot.activeMode && targetMode === 'paper';
+  if (!adoptingLegacyPaper && (configuredMode === 'bitget-demo' || targetMode === 'bitget-demo' || snapshot.activeMode === 'bitget-demo')) {
     try {
       if (!adapter.isConfigured()) return reject('DEMO_NOT_VERIFIED', 'Không thể xác minh tài khoản Bitget Demo.');
       const exposure = await adapter.checkFlatAccount();
