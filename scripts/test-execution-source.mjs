@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { positionExecutionMode, pendingExecutionMode, hasForeignExecutionExposure, hasDemoExposure } from '../api/_lib/constants.js';
+const paper = {}, demo = {execution:{mode:'bitget-demo'}};
+assert.equal(positionExecutionMode(paper),'paper');
+assert.equal(positionExecutionMode({execution:{mode:'paper'}}),'paper');
+assert.equal(positionExecutionMode(demo),'bitget-demo');
+assert.equal(pendingExecutionMode({exchangeOrderId:'exchange-1'}),'bitget-demo');
+assert.equal(pendingExecutionMode({executionMode:'paper'}),'paper');
+assert.equal(hasForeignExecutionExposure({positions:{a:paper}},'bitget-demo'),true);
+assert.equal(hasForeignExecutionExposure({positions:{a:demo}},'paper'),true);
+assert.equal(hasForeignExecutionExposure({positions:{a:demo}},'bitget-demo'),false);
+assert.equal(hasForeignExecutionExposure({pendingCloseOrders:[{executionMode:'bitget-demo'}]},'paper'),true);
+assert.equal(hasForeignExecutionExposure({positions:{a:null}},'paper'),false);
+assert.equal(hasDemoExposure({positions:{a:demo}}),true);
+assert.equal(hasDemoExposure({positions:{a:paper}}),false);
+console.log('Execution source isolation: PASS');
