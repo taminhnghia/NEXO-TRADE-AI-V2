@@ -16,10 +16,10 @@ export function hasDemoExposure(state) {
     || (Array.isArray(state?.pendingCloseOrders) ? state.pendingCloseOrders : []).some(o => o && pendingExecutionMode(o) === 'bitget-demo');
 }
 
-export const APP_VERSION = '6.2.1';
+export const APP_VERSION = '8.0.0';
 export const BASELINE_VERSION = '5.8.4';
 
-// Hard safety invariants — live exchange execution is permanently OFF in V6.2.1.
+// Hard safety invariants — live exchange execution is permanently OFF in V8.0.0.
 export const PAPER_ONLY = true;
 export const LIVE_TRADING_ENABLED = false;
 export const EXECUTION_MODES = ['paper', 'bitget-demo', 'live'];
@@ -74,7 +74,7 @@ export function defaultStrategy() {
 
 export function defaultWorkspaceState(now = Date.now()) {
   return {
-    schemaVersion: '6.2.1',
+    schemaVersion: '8.0.0',
     base: 100,
     cash: 100,
     closed: 0,

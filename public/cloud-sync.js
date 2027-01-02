@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  // NEXO Trade AI V6.2.1 — Neon-authoritative account and Cloud BOT controls.
+  // NEXO Trade AI V8.0.0 — Neon-authoritative account and Cloud BOT controls.
   // Never import browser demo trading state into the Cloud automatically.
   // Session token is kept strictly in JS memory (never written to localStorage/sessionStorage).
   const AUTH_WARN_MS = 6 * 60 * 60 * 1000;
@@ -351,7 +351,7 @@
       publish();
       manageHeartbeat();
       state.storage = { connected: false, backend: 'neon-postgres', label: r.data?.message || 'Mất kết nối API/Cloud' };
-      setMsg(formatApiError(r, 'Không kết nối được server API V6.2.1.'), 'bad');
+      setMsg(formatApiError(r, 'Không kết nối được server API V8.0.0.'), 'bad');
       if (prevAuth) notifyAuthChanged();
       updateButton();
       return;
@@ -748,7 +748,7 @@
   function renderAuthSection(container) {
     const auth = state.auth;
     if (!auth) {
-      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V6.2.1…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
+      container.append(el('div', { class: 'nexo-cs-card' }, [el('p', { text: 'Đang kiểm tra trạng thái server V8.0.0…' }), el('button', { class: 'nexo-cs-btn', type: 'button', text: 'Kiểm tra lại kết nối', onclick: refreshStatus })]));
       return;
     }
 
@@ -846,7 +846,7 @@
       container.append(
         el('div', { class: 'nexo-cs-card' }, [
           el('h4', {}, [
-            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V6.2.1)' : 'Đăng nhập bảo mật (48h)' }),
+            el('span', { text: auth.needsSetup ? 'Thiết lập lần đầu (V8.0.0)' : 'Đăng nhập bảo mật (48h)' }),
             el('span', { class: 'nexo-cs-badge warn', text: 'PAPER_ONLY' }),
           ]),
           !auth.hasEnvPasscode || auth.needsSetup ? emailInput : null,
@@ -1209,10 +1209,10 @@
 
     const panel = el(
       'section',
-      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V6.2.1' },
+      { id: 'cloudSyncPanel', hidden: true, 'aria-label': 'Đồng bộ Cloud & BOT V8.0.0' },
       [
         el('div', { class: 'nexo-cs-head' }, [
-          el('strong', { text: 'NEXO V6.2.1 · Cloud & BOT' }),
+          el('strong', { text: 'NEXO V8.0.0 · Cloud & BOT' }),
           el('button', {
             type: 'button',
             class: 'nexo-cs-btn',

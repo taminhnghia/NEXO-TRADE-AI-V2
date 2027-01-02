@@ -721,21 +721,160 @@ export function createBitgetDemoAdapter({
     async checkFlatAccount() {
       const ver = await ensureApiVersion();
       const uta = ver === 'v3-uta';
-      const [pos, orders, ...plans] = await Promise.all([
-        requestRaw({ method: 'GET', path: uta ? '/api/v3/position/current-position' : '/api/v2/mix/position/all-position',
-          query: new URLSearchParams(uta ? { category: BITGET_PRODUCT_TYPE } : { productType: BITGET_PRODUCT_TYPE, marginCoin: 'USDT' }).toString() }),
-        requestRaw({ method: 'GET', path: uta ? '/api/v3/trade/unfilled-orders' : '/api/v2/mix/order/orders-pending',
-          query: new URLSearchParams(uta ? { category: BITGET_PRODUCT_TYPE } : { productType: BITGET_PRODUCT_TYPE }).toString() }),
-        ...(uta ? [requestRaw({ method:'GET', path:'/api/v3/trade/unfilled-strategy-orders',query:new URLSearchParams({category:BITGET_PRODUCT_TYPE}).toString() })]
-          : ['normal_plan','track_plan','profit_loss'].map(planType=>requestRaw({ method:'GET',path:'/api/v2/mix/order/orders-plan-pending',query:new URLSearchParams({ productType:BITGET_PRODUCT_TYPE,planType }).toString() }))),
-      ]);
-      const ps = Array.isArray(pos) ? pos : pos?.list;
-      const os = Array.isArray(orders) ? orders : uta ? orders?.list : orders?.entrustedList;
-      const planLists = plans.map(x=>Array.isArray(x)?x:uta?x?.list:x?.entrustedList);
-      if (!Array.isArray(ps) || !Array.isArray(os) || planLists.some(x=>!Array.isArray(x))) return { verified: false, flat: false };
-      const hasMore = [pos, orders, ...plans].some(x => x && (x.hasMore === true || x.hasNext === true || x.nextCursor || x.nextPageCursor));
-      const pendingPlans = planLists.reduce((n,x)=>n+x.length,0);
-      return { verified: !hasMore, flat: !hasMore && ps.length === 0 && os.length === 0 && pendingPlans === 0, positions: ps.length, orders: os.length, pendingPlans };
+      const checks = uta
+        ? [
+            {
+              step: 'positions',
+              path: '/api/v3/position/current-position',
+              query: new URLSearchParams({ category: BITGET_PRODUCT_TYPE }).toString(),
+              pick: (x) => (Array.isArray(x) ? x : x?.list),
+            },
+            {
+              step: 'open_orders',
+              path: '/api/v3/trade/unfilled-orders',
+              query: new URLSearchParams({ category: BITGET_PRODUCT_TYPE }).toString(),
+              pick: (x) => (Array.isArray(x) ? x : x?.list),
+            },
+            {
+              step: 'strategy_orders',
+              path: '/api/v3/trade/unfilled-strategy-orders',
+              query: new URLSearchParams({ category: BITGET_PRODUCT_TYPE }).toString(),
+              pick: (x) => (Array.isArray(x) ? x : x?.list),
+            },
+          ]
+        : [
+            {
+              step: 'positions',
+              path: '/api/v2/mix/position/all-position',
+              query: new URLSearchParams({ productType: BITGET_PRODUCT_TYPE, marginCoin: 'USDT' }).toString(),
+              pick: (x) => (Array.isArray(x) ? x : x?.list),
+            },
+            {
+              step: 'open_orders',
+              path: '/api/v2/mix/order/orders-pending',
+              query: new URLSearchParams({ productType: BITGET_PRODUCT_TYPE }).toString(),
+              pick: (x) => (Array.isArray(x) ? x : x?.entrustedList),
+            },
+            ...['normal_plan', 'track_plan', 'profit_loss'].map((planType) => ({
+              step: `plan_${planType}`,
+              path: '/api/v2/mix/order/orders-plan-pending',
+              query: new URLSearchParams({ productType: BITGET_PRODUCT_TYPE, planType }).toString(),
+              pick: (x) => (Array.isArray(x) ? x : x?.entrustedList),
+            })),
+          ];
+
+      const settled = await Promise.allSettled(
+        checks.map((c) => requestRaw({ method: 'GET', path: c.path, query: c.query }))
+      );
+
+      const hasMoreField = (obj) =>
+        Boolean(
+          obj &&
+            typeof obj === 'object' &&
+            !Array.isArray(obj) &&
+            (obj.hasMore === true ||
+              obj.hasNext === true ||
+              obj.nextCursor ||
+              obj.nextPageCursor ||
+              (typeof obj.cursor === 'string' && obj.cursor.trim() !== '') ||
+              (typeof obj.endId === 'string' && obj.endId.trim() !== '' && obj.endId !== '0') ||
+              (typeof obj.idLessThan === 'string' && obj.idLessThan.trim() !== ''))
+        );
+
+      const stepResults = [];
+      let failedStep = null;
+      let failedEndpoint = null;
+      let errorCode = null;
+      let positions = 0;
+      let orders = 0;
+      let pendingPlans = 0;
+      const incompleteSteps = [];
+
+      for (let i = 0; i < checks.length; i++) {
+        const c = checks[i];
+        const r = settled[i];
+        if (r.status === 'rejected') {
+          const code = String(r.reason?.code || 'REQUEST_FAILED').replace(/[^A-Z0-9_-]/gi, '').slice(0, 40) || 'REQUEST_FAILED';
+          if (!failedStep) {
+            failedStep = c.step;
+            failedEndpoint = c.path;
+            errorCode = code;
+          }
+          stepResults.push({ step: c.step, endpoint: c.path, ok: false, errorCode: code });
+          continue;
+        }
+        const raw = r.value;
+        const list = c.pick(raw);
+        if (!Array.isArray(list)) {
+          if (!failedStep) {
+            failedStep = c.step;
+            failedEndpoint = c.path;
+            errorCode = 'MALFORMED_RESPONSE';
+          }
+          stepResults.push({ step: c.step, endpoint: c.path, ok: false, errorCode: 'MALFORMED_RESPONSE' });
+          continue;
+        }
+        const hasMore = hasMoreField(raw);
+        if (hasMore) incompleteSteps.push(c.step);
+        if (c.step === 'positions') positions = list.length;
+        else if (c.step === 'open_orders') orders = list.length;
+        else pendingPlans += list.length;
+        stepResults.push({ step: c.step, endpoint: c.path, ok: true, count: list.length, hasMore });
+      }
+
+      if (failedStep) {
+        return {
+          verified: false,
+          flat: false,
+          apiVersion: ver,
+          failedStep,
+          endpoint: failedEndpoint,
+          errorCode,
+          incompleteSteps,
+          stepResults,
+          messageVi: `Không kiểm tra được bước ${failedStep} (${failedEndpoint}) · mã ${errorCode}. Đã chặn chuyển chế độ để an toàn.`,
+          messageEn: `Failed flat-account check at ${failedStep} (${failedEndpoint}) · code ${errorCode}. Mode switch blocked for safety.`,
+        };
+      }
+
+      if (incompleteSteps.length > 0) {
+        return {
+          verified: false,
+          flat: false,
+          apiVersion: ver,
+          failedStep: 'pagination_incomplete',
+          endpoint: null,
+          errorCode: 'PAGINATION_INCOMPLETE',
+          positions,
+          orders,
+          pendingPlans,
+          incompleteSteps,
+          stepResults,
+          messageVi: `Danh sách Bitget Demo còn trang chưa đọc hết (${incompleteSteps.join(', ')}). Chưa thể xác minh tài khoản trống.`,
+          messageEn: `Bitget Demo pagination incomplete for (${incompleteSteps.join(', ')}). Cannot verify flat account.`,
+        };
+      }
+
+      const flat = positions === 0 && orders === 0 && pendingPlans === 0;
+      return {
+        verified: true,
+        flat,
+        apiVersion: ver,
+        failedStep: null,
+        endpoint: null,
+        errorCode: null,
+        positions,
+        orders,
+        pendingPlans,
+        incompleteSteps: [],
+        stepResults,
+        messageVi: flat
+          ? 'Đã xác minh tài khoản Bitget Demo không còn vị thế, lệnh chờ hoặc lệnh điều kiện.'
+          : `Bitget Demo vẫn còn mở: ${positions} vị thế, ${orders} lệnh chờ, ${pendingPlans} lệnh điều kiện.`,
+        messageEn: flat
+          ? 'Verified Bitget Demo account has no open positions, pending orders, or trigger orders.'
+          : `Bitget Demo still has exposure: ${positions} positions, ${orders} open orders, ${pendingPlans} trigger orders.`,
+      };
     },
 
     async getOpenOrders({ symbol = null } = {}) {

@@ -238,7 +238,7 @@ function createMockBitgetFetch(state) {
 async function run() {
   // 0. Static migration 004 & hard invariants
   {
-    assert.equal(APP_VERSION, '6.2.1');
+    assert.equal(APP_VERSION, '8.0.0');
     assert.equal(PAPER_ONLY, true);
     assert.equal(LIVE_TRADING_ENABLED, false);
     const apiFiles = fs.readdirSync('api').filter((f) => f.endsWith('.js')).sort();

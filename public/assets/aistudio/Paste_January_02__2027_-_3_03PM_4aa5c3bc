@@ -1,0 +1,1664 @@
+# NEXO TRADE AI V8.0
+# AUTONOMOUS TRADING INTELLIGENCE
+## ULTIMATE SUPER MEGA MASTER PROMPT
+
+**Product:** NEXO TRADE AI  
+**Version:** V8.0  
+**Tagline:** Simple Outside. Intelligent Inside.  
+**Core Philosophy:** Research. Adapt. Trade. Protect. Improve.
+
+**GitHub:** https://github.com/taminhnghia/NEXO-TRADE-AI-V2  
+**Production:** https://nexotradeai.vercel.app/
+
+---
+
+# PART I – MASTER MISSION
+
+## 01. PRODUCT VISION
+
+Phát triển NEXO TRADE AI thành một hệ điều hành giao dịch thông minh, có khả năng chủ động nghiên cứu thị trường, phát hiện cơ hội, lựa chọn chiến lược, thực thi giao dịch, quản lý vốn và liên tục cải thiện hiệu quả.
+
+Không phát triển NEXO đơn thuần thành:
+
+- Một ứng dụng hiển thị biểu đồ.
+- Một BOT mua bán theo chỉ báo cố định.
+- Một công cụ gửi tín hiệu.
+- Một giao diện đẹp nhưng thiếu năng lực giao dịch thực tế.
+
+NEXO phải trở thành một hệ thống giao dịch định lượng thích nghi, trong đó người dùng chủ yếu thiết lập mục tiêu, giới hạn rủi ro, theo dõi và kiểm soát hệ thống.
+
+Mục tiêu tối ưu:
+
+1. Lợi nhuận ròng sau toàn bộ chi phí.
+2. Khả năng duy trì hiệu quả qua nhiều điều kiện thị trường.
+3. Bảo vệ vốn bằng giới hạn rủi ro.
+4. Chủ động phát hiện cơ hội giao dịch.
+5. Giảm phụ thuộc vào thao tác thủ công.
+6. Tự nghiên cứu và cải thiện chiến lược có kiểm soát.
+7. Trải nghiệm người dùng đơn giản và cao cấp.
+
+Không cam kết lợi nhuận, không bảo đảm tỷ lệ thắng và không giả định rằng kết quả quá khứ sẽ lặp lại.
+
+## 02. DEVELOPMENT DIRECTIVE
+
+Đồng bộ mã nguồn GitHub main mới nhất trước khi thực hiện.
+
+Hợp nhất toàn bộ phạm vi:
+
+- V6.2.2 Trading Stability.
+- V6.5 Professional Terminal.
+- V6.8 AI Intelligence.
+- V7.0 Intelligent Trading OS.
+- V8.0 Autonomous Trading Intelligence.
+
+Thực hiện trong một chương trình nâng cấp thống nhất.
+
+Không viết lại dự án từ đầu.
+
+Không xóa chức năng đang hoạt động.
+
+Không làm mất dữ liệu, lịch sử giao dịch hoặc cấu hình hiện hữu.
+
+Không tạo dự án GitHub, Vercel hoặc Neon mới nếu không thực sự cần thiết.
+
+Không dừng ở việc lập kế hoạch, tạo giao diện minh họa hoặc tạo chức năng giả.
+
+Ưu tiên phát triển theo tỷ trọng:
+
+- 45%: Trading Intelligence và Strategy Research.
+- 25%: Capital Protection và Risk Management.
+- 20%: Execution Reliability và Performance.
+- 10%: Premium UI/UX.
+
+Áp dụng Code First – Services Last – One-Time Setup – Go Live.
+
+---
+
+# PART II – AUTONOMOUS INTELLIGENCE ARCHITECTURE
+
+## 03. NEXO MULTI-AGENT INTELLIGENCE
+
+Xây dựng hệ thống gồm 12 bộ máy nghiệp vụ phối hợp với nhau.
+
+Các bộ máy là module logic trong kiến trúc hiện hữu, không bắt buộc triển khai thành 12 dịch vụ riêng biệt.
+
+### AGENT 01 – MARKET SCOUT
+
+Chủ động quét thị trường.
+
+- Theo dõi nhiều hợp đồng.
+- Phát hiện xu hướng mới.
+- Phát hiện đột biến khối lượng.
+- Phát hiện biến động bất thường.
+- Phân tích thanh khoản.
+- Xếp hạng cơ hội.
+- Loại bỏ thị trường không đủ chất lượng.
+
+### AGENT 02 – MARKET ANALYST
+
+Phân tích thị trường chuyên sâu.
+
+- Technical Analysis.
+- Market Structure.
+- Order Flow.
+- Momentum.
+- Volatility.
+- Funding Rate.
+- Open Interest.
+- Relative Strength.
+- Correlation.
+- Multi-Timeframe Analysis.
+
+### AGENT 03 – REGIME DETECTOR
+
+Nhận diện trạng thái thị trường:
+
+- Bull Trend.
+- Bear Trend.
+- Sideways.
+- Breakout.
+- Compression.
+- High Volatility.
+- Low Liquidity.
+- Uncertain Market.
+
+Cho phép trạng thái không xác định khi dữ liệu không đủ tin cậy.
+
+### AGENT 04 – STRATEGY RESEARCHER
+
+Liên tục nghiên cứu:
+
+- Chiến lược mới.
+- Tham số chiến lược.
+- Bộ lọc tín hiệu.
+- Điều kiện thị trường.
+- Phương pháp vào và thoát lệnh.
+- Hiệu quả theo từng tài sản.
+- Hiệu quả theo từng khung thời gian.
+
+Không có quyền gửi lệnh giao dịch.
+
+### AGENT 05 – STRATEGY VALIDATOR
+
+Kiểm định chiến lược độc lập:
+
+- Backtest.
+- Walk-forward.
+- Out-of-sample.
+- Stress Test.
+- Monte Carlo.
+- Paper Trading.
+- Phân tích độ nhạy.
+- Kiểm tra sai lệch dữ liệu.
+
+Có quyền từ chối chiến lược không đạt tiêu chuẩn.
+
+### AGENT 06 – STRATEGY ROUTER
+
+Lựa chọn chiến lược phù hợp nhất trong số chiến lược đã được phê duyệt.
+
+Không mặc định chọn chiến lược có lợi nhuận lịch sử cao nhất.
+
+Đánh giá đồng thời:
+
+- Trạng thái thị trường.
+- Hiệu quả ngoài mẫu.
+- Chi phí giao dịch.
+- Độ ổn định.
+- Rủi ro.
+- Chất lượng tín hiệu.
+- Mức độ phù hợp với danh mục.
+
+### AGENT 07 – CAPITAL GUARDIAN
+
+Bộ máy bảo vệ vốn độc lập.
+
+Có quyền phủ quyết mọi đề xuất mở lệnh không đạt điều kiện rủi ro.
+
+Không cho phép các Agent khác vượt quyền.
+
+### AGENT 08 – EXECUTION TRADER
+
+Bộ máy duy nhất được quyền thực thi giao dịch tự động.
+
+- Kiểm tra quyền.
+- Kiểm tra môi trường.
+- Kiểm tra rủi ro.
+- Kiểm tra dữ liệu.
+- Gửi lệnh.
+- Theo dõi trạng thái.
+- Đối soát kết quả.
+
+### AGENT 09 – POSITION MANAGER
+
+Quản lý toàn bộ vị thế:
+
+- Stop Loss.
+- Take Profit.
+- Trailing Stop.
+- Partial Exit.
+- Break-even.
+- Profit Protection.
+- Time-based Exit.
+- Emergency Exit theo chính sách đã cấu hình.
+
+### AGENT 10 – PORTFOLIO OPTIMIZER
+
+Quản lý tổng thể danh mục:
+
+- Tổng mức tiếp xúc thị trường.
+- Rủi ro tương quan.
+- Tổng ký quỹ.
+- Rủi ro nhiều vị thế.
+- Phân bổ vốn.
+- Giới hạn tài sản.
+- Rủi ro tập trung.
+
+### AGENT 11 – PERFORMANCE COACH
+
+Phân tích hiệu quả thực tế:
+
+- Nguyên nhân thắng.
+- Nguyên nhân thua.
+- Sai lệch thực thi.
+- Chiến lược suy giảm.
+- Thời điểm giao dịch kém hiệu quả.
+- Tác động của phí.
+- Tác động của biến động.
+- Chất lượng quyết định.
+
+### AGENT 12 – SYSTEM SUPERVISOR
+
+Giám sát toàn bộ hệ thống:
+
+- Runtime.
+- Heartbeat.
+- Database.
+- Exchange.
+- Authentication.
+- Network.
+- Data Freshness.
+- BOT State.
+- Security.
+- Recovery.
+- Audit Log.
+
+Phát hiện lỗi và đưa hệ thống về trạng thái an toàn.
+
+---
+
+# PART III – QUANTITATIVE TRADING INTELLIGENCE
+
+## 04. MARKET DATA ENGINE
+
+Xây dựng nguồn dữ liệu thị trường đáng tin cậy.
+
+Ưu tiên:
+
+BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, ZECUSDT và các hợp đồng hợp lệ khác.
+
+Không mặc định mọi hợp đồng đều có thể giao dịch trên Bitget Demo.
+
+Thu thập khi nguồn dữ liệu hỗ trợ:
+
+- OHLCV.
+- Trade Tick.
+- Bid/Ask.
+- Spread.
+- Order Book.
+- Market Depth.
+- Funding Rate.
+- Open Interest.
+- Mark Price.
+- Index Price.
+- Liquidation Data.
+- Volume Delta.
+- Cumulative Volume Delta.
+
+Quản lý dữ liệu:
+
+- WebSocket.
+- REST Fallback.
+- Snapshot và Incremental Update.
+- Timestamp Validation.
+- Sequence Validation.
+- Reconnection.
+- Gap Detection.
+- Deduplication.
+- Data Quality Score.
+- Stale Data Protection.
+
+Không tạo tín hiệu giao dịch từ dữ liệu lỗi, dữ liệu quá hạn hoặc dữ liệu chưa hoàn chỉnh.
+
+## 05. MULTI-TIMEFRAME INTELLIGENCE
+
+Hỗ trợ phân tích đồng thời:
+
+1s, 5s, 15s, 30s, 1m, 3m, 5m, 15m, 30m, 1H, 2H, 4H, 6H, 12H, 1D, 1W, 1M.
+
+Chỉ sử dụng khung thời gian được nguồn dữ liệu hỗ trợ hoặc tổng hợp hợp lệ từ giao dịch thực tế.
+
+Phân biệt:
+
+- Khung xu hướng chính.
+- Khung xác nhận.
+- Khung tìm điểm vào.
+- Khung quản lý vị thế.
+
+Không sử dụng thông tin tương lai hoặc dữ liệu nến chưa đóng như dữ liệu đã hoàn tất trong backtest.
+
+## 06. TECHNICAL INTELLIGENCE LIBRARY
+
+Xây dựng thư viện chỉ báo có thể tái sử dụng:
+
+- EMA 9/21/50/89/200.
+- SMA.
+- RSI.
+- MFI.
+- MACD.
+- ATR.
+- ADX.
+- Bollinger Bands.
+- Supertrend.
+- Stochastic RSI.
+- VWAP.
+- Anchored VWAP.
+- OBV.
+- Fibonacci.
+- Ichimoku.
+- Donchian Channel.
+- Keltner Channel.
+- Volume Profile.
+- Relative Volume.
+- Delta.
+- CVD.
+- Support/Resistance.
+- Market Structure.
+- Swing High/Low.
+
+Kiểm thử công thức, dữ liệu đầu vào, warm-up period và các trường hợp biên.
+
+Tránh tính điểm trùng lặp từ nhiều chỉ báo có cùng bản chất.
+
+## 07. ADVANCED STRATEGY LIBRARY
+
+Giữ nguyên và nâng cấp sáu chiến lược hiện hữu.
+
+Mở rộng thư viện nghiên cứu lên 24 nhóm chiến lược:
+
+1. Trend Following.
+2. Breakout.
+3. Pullback.
+4. Mean Reversion.
+5. Momentum.
+6. Order Flow.
+7. Volatility Expansion.
+8. Volatility Compression.
+9. Range Trading.
+10. Multi-Timeframe Confirmation.
+11. Market Structure.
+12. Liquidity Reversal.
+13. EMA Trend Alignment.
+14. Supertrend Confirmation.
+15. VWAP Reversion.
+16. VWAP Continuation.
+17. Volume Breakout.
+18. Relative Strength.
+19. Funding-aware Momentum.
+20. Open Interest Confirmation.
+21. Support/Resistance Reaction.
+22. Adaptive Trend.
+23. Regime-based Ensemble.
+24. Portfolio-aware Signal Selection.
+
+Mỗi chiến lược phải có:
+
+- Strategy ID.
+- Version.
+- Market Conditions.
+- Entry Conditions.
+- Exit Conditions.
+- Risk Model.
+- Required Data.
+- Invalid Conditions.
+- Backtest Results.
+- Out-of-sample Results.
+- Activation Status.
+- Explainability.
+
+Không mặc định cả 24 chiến lược đều hiệu quả hoặc đủ điều kiện kích hoạt.
+
+Không triển khai Martingale, Grid gỡ lỗ không giới hạn hoặc cơ chế tăng rủi ro để bù thua lỗ.
+
+## 08. SMART SIGNAL ENGINE
+
+Tạo tín hiệu chuẩn hóa:
+
+- Symbol.
+- Direction.
+- Strategy.
+- Market Regime.
+- Signal Score.
+- Data Quality.
+- Entry Zone.
+- Invalidation Level.
+- Risk Estimate.
+- Estimated Cost.
+- Expected Reward/Risk.
+- Expiration.
+- Explanation.
+
+Điểm tín hiệu từ 0–100 là điểm đánh giá nội bộ.
+
+Không gọi điểm tín hiệu là xác suất thắng nếu chưa được hiệu chỉnh bằng dữ liệu kiểm định độc lập.
+
+Loại bỏ tín hiệu:
+
+- Dữ liệu không đủ.
+- Chi phí quá cao.
+- Thanh khoản thấp.
+- Spread quá lớn.
+- Rủi ro danh mục vượt giới hạn.
+- Tín hiệu hết hạn.
+- Chiến lược chưa được phê duyệt.
+
+## 09. OPPORTUNITY RANKING ENGINE
+
+BOT phải chủ động tìm kiếm cơ hội trên toàn bộ danh sách tài sản hợp lệ.
+
+Xếp hạng dựa trên:
+
+- Chất lượng tín hiệu.
+- Hiệu quả chiến lược.
+- Rủi ro dự kiến.
+- Chi phí giao dịch.
+- Thanh khoản.
+- Tương quan danh mục.
+- Độ tin cậy dữ liệu.
+- Mức độ phù hợp trạng thái thị trường.
+
+Cho phép BOT không giao dịch khi không có cơ hội đạt yêu cầu.
+
+Không đặt số lượng giao dịch tối thiểu bắt buộc mỗi ngày.
+
+## 10. ADAPTIVE STRATEGY ROUTING
+
+Xây dựng cơ chế lựa chọn chiến lược thích nghi.
+
+- Trend Market: ưu tiên chiến lược xu hướng đủ điều kiện.
+- Range Market: xem xét chiến lược đi ngang.
+- Breakout Market: xem xét chiến lược phá vỡ.
+- High Volatility: giảm mức tiếp xúc hoặc không giao dịch.
+- Low Liquidity: hạn chế hoặc từ chối giao dịch.
+- Uncertain Market: đứng ngoài khi không đủ bằng chứng.
+
+Đây là quy tắc định hướng, phải được kiểm thử và điều chỉnh theo dữ liệu thực tế.
+
+Không sử dụng một bộ tham số cố định cho tất cả tài sản và điều kiện thị trường.
+
+---
+
+# PART IV – CONTINUOUS RESEARCH & LEARNING
+
+## 11. NEXO QUANT RESEARCH LAB
+
+Xây dựng phòng nghiên cứu định lượng tự động.
+
+Nghiên cứu:
+
+- Chiến lược.
+- Tham số.
+- Bộ lọc.
+- Khung thời gian.
+- Điều kiện thị trường.
+- Chi phí.
+- Hiệu quả theo tài sản.
+- Hiệu quả theo thời điểm.
+- Quản lý vị thế.
+- Phương pháp thoát lệnh.
+
+Sử dụng dữ liệu có nguồn gốc rõ ràng.
+
+Ưu tiên phương pháp thống kê có thể giải thích trước các mô hình AI phức tạp.
+
+## 12. CHAMPION–CHALLENGER SYSTEM
+
+Mỗi chiến lược có thể tồn tại dưới hai nhóm:
+
+Champion:
+
+- Phiên bản đã được kiểm định.
+- Đủ điều kiện sử dụng trong môi trường được cấp phép.
+
+Challenger:
+
+- Phiên bản đang nghiên cứu.
+- Chỉ chạy backtest, shadow hoặc paper.
+- Không được tự động gửi lệnh thật.
+
+Quy trình:
+
+Research → Backtest → Validation → Shadow → Paper → Approval → Deployment → Monitoring.
+
+Chỉ thay thế Champion khi Challenger vượt qua tiêu chuẩn kiểm định đã định trước.
+
+Không tự động thay đổi mã nguồn hoặc triển khai production từ quyết định của BOT.
+
+## 13. ROBUST BACKTEST ENGINE
+
+Bắt buộc hỗ trợ:
+
+- Historical Backtest.
+- Walk-forward.
+- Out-of-sample.
+- Rolling Window.
+- Parameter Sensitivity.
+- Monte Carlo.
+- Block Bootstrap khi phù hợp.
+- Stress Test.
+- Market Regime Test.
+- Cross-Asset Validation.
+- Execution Simulation.
+
+Mô phỏng thực tế:
+
+- Trading Fees.
+- Funding Fees.
+- Spread.
+- Slippage.
+- Latency.
+- Partial Fill.
+- Minimum Order Size.
+- Quantity Precision.
+- Margin Requirements.
+- Liquidation Risk.
+- Order Rejection.
+
+Ngăn:
+
+- Look-ahead Bias.
+- Survivorship Bias.
+- Data Leakage.
+- Overfitting.
+- Cherry Picking.
+- Multiple-testing Bias.
+
+Lưu toàn bộ kết quả, kể cả kết quả thất bại.
+
+## 14. STRATEGY PERFORMANCE SCORECARD
+
+Đánh giá chiến lược bằng:
+
+- Net P/L.
+- Net Return.
+- Expectancy.
+- Profit Factor.
+- Maximum Drawdown.
+- Sharpe Ratio.
+- Sortino Ratio.
+- Calmar Ratio.
+- Average Win.
+- Average Loss.
+- Win Rate.
+- Loss Streak.
+- Recovery Time.
+- Trading Cost.
+- Exposure Time.
+- Turnover.
+- Sample Size.
+- Stability Across Regimes.
+- Confidence Interval khi đủ dữ liệu.
+
+Không lựa chọn chiến lược chỉ vì Win Rate cao.
+
+Thiết lập ngưỡng nghiệm thu trước khi chạy kiểm định, tránh thay đổi ngưỡng để hợp thức hóa kết quả.
+
+## 15. CONTROLLED CONTINUOUS LEARNING
+
+Xây dựng vòng phản hồi:
+
+Observe → Analyze → Research → Validate → Improve.
+
+BOT được phép:
+
+- Thu thập dữ liệu.
+- Đánh giá kết quả.
+- Phát hiện suy giảm hiệu quả.
+- Đề xuất thay đổi tham số.
+- Tạo ứng viên chiến lược.
+- Chạy kiểm thử mô phỏng.
+
+BOT không được phép:
+
+- Tự sửa mã production.
+- Tự nâng giới hạn rủi ro.
+- Tự tăng quyền API.
+- Tự mở khóa giao dịch thật.
+- Tự triển khai chiến lược chưa kiểm định.
+- Tự đăng ký dịch vụ trả phí.
+
+Sử dụng Model Registry và Strategy Registry để quản lý phiên bản, trạng thái và khả năng rollback.
+
+## 16. STRATEGY DRIFT DETECTION
+
+Phát hiện khi chiến lược suy giảm:
+
+- Expectancy giảm.
+- Drawdown tăng.
+- Slippage tăng.
+- Chi phí tăng.
+- Chất lượng tín hiệu giảm.
+- Thị trường thay đổi.
+- Kết quả thực tế lệch đáng kể so với mô phỏng.
+
+Cho phép giảm mức tiếp xúc hoặc tạm dừng chiến lược theo chính sách đã cấu hình.
+
+Không tăng khối lượng để bù đắp hiệu quả suy giảm.
+
+---
+
+# PART V – CAPITAL INTELLIGENCE
+
+## 17. AI CAPITAL GUARDIAN
+
+Đây là bộ máy có quyền ưu tiên cao nhất trước mọi quyết định mở lệnh.
+
+Quản lý:
+
+- Capital Risk.
+- Position Risk.
+- Portfolio Risk.
+- Daily Loss.
+- Maximum Drawdown.
+- Maximum Exposure.
+- Maximum Leverage.
+- Maximum Open Positions.
+- Correlation Risk.
+- Liquidation Risk.
+- Liquidity Risk.
+- Volatility Risk.
+- Exchange Risk.
+- Operational Risk.
+
+Mọi giới hạn phải được kiểm tra phía server.
+
+Không chỉ kiểm tra tại giao diện.
+
+## 18. DYNAMIC POSITION SIZING
+
+Tính khối lượng giao dịch dựa trên:
+
+- Equity.
+- Available Margin.
+- Mức lỗ tối đa cho phép.
+- Khoảng cách Stop Loss.
+- Phí.
+- Slippage.
+- Biến động.
+- Giới hạn hợp đồng.
+- Rủi ro danh mục.
+
+Phân biệt rõ:
+
+- Vốn tài khoản.
+- Ký quỹ.
+- Giá trị danh nghĩa vị thế.
+- Đòn bẩy.
+- Mức lỗ dự kiến.
+
+Không nhầm tỷ lệ ký quỹ với tỷ lệ vốn chịu rủi ro.
+
+Không tự động tăng đòn bẩy khi tín hiệu có điểm cao.
+
+## 19. PROFIT PROTECTION ENGINE
+
+Hỗ trợ:
+
+- Fixed Take Profit.
+- Partial Take Profit.
+- Break-even Stop.
+- ATR Trailing Stop.
+- Dynamic Trailing Stop.
+- Profit Giveback Protection.
+- Time-based Exit.
+- Volatility-based Exit.
+- Trend Invalidation Exit.
+- Maximum Holding Time.
+
+Giữ khả năng cấu hình quy tắc giao dịch hiện hữu của NEXO:
+
+- Chốt lời theo ROE.
+- Bảo vệ lợi nhuận sau khi đạt ngưỡng.
+- Chốt từng phần.
+- Cắt lỗ nhanh.
+- Dừng động.
+
+Các ngưỡng ROE phải được kiểm thử theo đòn bẩy, phí và biến động.
+
+Không mặc định các ngưỡng lợi nhuận mong muốn là chiến lược đã được chứng minh.
+
+## 20. DAILY CAPITAL CONTROL
+
+Cho phép người dùng cấu hình:
+
+- Vốn tham chiếu.
+- Mục tiêu lợi nhuận.
+- Giới hạn thua lỗ.
+- Giới hạn drawdown.
+- Giới hạn số vị thế.
+- Giới hạn đòn bẩy.
+- Chế độ bảo vệ lợi nhuận.
+
+Mục tiêu lợi nhuận là thông số theo dõi, không phải chỉ tiêu bắt buộc BOT phải đạt.
+
+BOT có thể tiếp tục tìm kiếm cơ hội sau khi đạt mục tiêu nếu vẫn nằm trong chính sách rủi ro.
+
+Không giao dịch chỉ để hoàn thành chỉ tiêu ngày.
+
+## 21. PORTFOLIO RISK ENGINE
+
+Đánh giá tổng thể nhiều vị thế.
+
+- Gross Exposure.
+- Net Exposure.
+- Margin Utilization.
+- Correlation.
+- Concentration.
+- Directional Risk.
+- Stress Loss.
+- Liquidation Distance.
+
+Không coi nhiều đồng tiền tương quan cao là danh mục đã được đa dạng hóa.
+
+Hedging chỉ được thực hiện khi chế độ tài khoản, chiến lược và giới hạn rủi ro cho phép.
+
+## 22. EMERGENCY PROTECTION
+
+Emergency Stop phải dễ truy cập.
+
+Khi kích hoạt:
+
+- Ngừng mở lệnh mới.
+- Ngừng chiến lược tự động.
+- Xử lý lệnh chờ theo chính sách.
+- Duy trì quản lý vị thế bảo vệ khi phù hợp.
+- Hiển thị trạng thái rõ ràng.
+- Ghi Audit Log.
+
+Phân biệt rõ:
+
+- Pause New Entries.
+- Stop BOT.
+- Cancel Pending Orders.
+- Close All Positions.
+
+Không tự động đóng toàn bộ vị thế nếu người dùng chỉ yêu cầu tạm dừng mở lệnh.
+
+---
+
+# PART VI – EXECUTION EXCELLENCE
+
+## 23. SMART EXECUTION ENGINE
+
+Hỗ trợ:
+
+- Market Order.
+- Limit Order.
+- Stop Market.
+- Stop Limit.
+- Take Profit.
+- Stop Loss.
+- Trailing Stop.
+- Reduce Only.
+- Conditional Order.
+
+Chỉ hiển thị chức năng thực sự được môi trường giao dịch hỗ trợ.
+
+Kiểm tra trước khi gửi:
+
+- Authentication.
+- Trading Profile.
+- Symbol.
+- Side.
+- Quantity.
+- Precision.
+- Margin.
+- Leverage.
+- Data Freshness.
+- Risk Approval.
+- Duplicate Protection.
+
+## 24. EXECUTION RELIABILITY
+
+Xử lý:
+
+- Network Timeout.
+- Partial Fill.
+- Unknown Order State.
+- Duplicate Request.
+- Order Rejection.
+- Exchange Rate Limit.
+- API Error.
+- Position Mismatch.
+- Database Conflict.
+- Connection Recovery.
+
+Sử dụng Client Order ID hợp lệ.
+
+Không gửi lại lệnh một cách mù quáng khi chưa xác định trạng thái lệnh trước đó.
+
+Đối soát bằng trạng thái thực tế từ sàn.
+
+Không đánh dấu lệnh đã khớp khi chỉ mới được sàn tiếp nhận.
+
+## 25. ADVANCED POSITION MANAGEMENT
+
+Hỗ trợ:
+
+- Đóng toàn bộ.
+- Đóng 25%, 50%, 75%.
+- Đóng khối lượng tùy chỉnh.
+- Chốt lời nhiều mức.
+- Điều chỉnh TP/SL.
+- Đảo vị thế.
+- Quản lý nhiều vị thế.
+- Gom lần khớp theo vị thế.
+- Isolated/Cross.
+- Đòn bẩy theo giới hạn hợp đồng.
+- Hedging theo chế độ tài khoản.
+
+Đảo vị thế:
+
+1. Xác minh vị thế hiện tại.
+2. Gửi lệnh đóng phù hợp.
+3. Xác nhận trạng thái khớp.
+4. Đối soát vị thế.
+5. Kiểm tra lại rủi ro.
+6. Chỉ mở vị thế ngược khi đủ điều kiện.
+
+Không giả định hai thao tác đóng và mở là một giao dịch nguyên tử nếu sàn không hỗ trợ.
+
+## 26. BITGET EXCHANGE INTELLIGENCE
+
+Giữ ba hồ sơ độc lập:
+
+- NEXO Paper.
+- Bitget Demo.
+- Bitget Live.
+
+Mỗi hồ sơ có:
+
+- Balance.
+- Positions.
+- Pending Orders.
+- Trade History.
+- Risk Settings.
+- BOT State.
+- Execution Source.
+
+Khắc phục dứt điểm lỗi chuyển hồ sơ.
+
+Rà soát checkFlatAccount.
+
+Hỗ trợ Bitget UTA V3 và Classic V2 theo khả năng thực tế.
+
+Kiểm tra:
+
+- Account Type.
+- Account Mode.
+- Position Mode.
+- Contract Availability.
+- Balance.
+- Positions.
+- Pending Orders.
+- Conditional Orders.
+- Pagination.
+- API Permissions.
+
+Không coi tài khoản trống nếu không xác minh được phản hồi.
+
+Không dùng số dư Paper để thay thế số dư Bitget.
+
+Không gửi lệnh sai môi trường.
+
+Bitget Demo phải sử dụng header và cơ chế xác thực đúng yêu cầu.
+
+Không yêu cầu quyền rút tiền.
+
+---
+
+# PART VII – AUTONOMOUS BOT OPERATIONS
+
+## 27. ONE BOT – ONE SESSION
+
+Duy trì nguyên tắc tuyệt đối:
+
+ONE BOT – ONE SESSION.
+
+- Atomic Lock.
+- Distributed Lease.
+- Fencing Token.
+- Execution ID.
+- Idempotent Start.
+- Heartbeat.
+- Safe Recovery.
+- Reconciliation.
+- Duplicate Order Protection.
+
+Nhiều tab và nhiều thiết bị không được tạo BOT trùng.
+
+## 28. BOT STATE MACHINE
+
+Trạng thái:
+
+- STOPPED.
+- STARTING.
+- SCANNING.
+- ANALYZING.
+- WAITING_SIGNAL.
+- VALIDATING_RISK.
+- EXECUTING.
+- MANAGING_POSITION.
+- RUNNING.
+- PAUSED.
+- RISK_LOCKED.
+- RECONNECTING.
+- RECOVERING.
+- ERROR.
+- EMERGENCY_STOPPED.
+
+Mỗi trạng thái có lý do, thời điểm cập nhật và hành động tiếp theo.
+
+Không hiển thị BOT đang chạy nếu không có bằng chứng runtime hợp lệ.
+
+## 29. AUTONOMOUS OPERATING LOOP
+
+Chu trình nghiệp vụ:
+
+1. Kiểm tra hệ thống.
+2. Kiểm tra xác thực.
+3. Cập nhật dữ liệu.
+4. Quét thị trường.
+5. Nhận diện trạng thái.
+6. Phân tích cơ hội.
+7. Chọn chiến lược.
+8. Xếp hạng tín hiệu.
+9. Kiểm tra rủi ro.
+10. Thực thi nếu đủ điều kiện.
+11. Đối soát.
+12. Quản lý vị thế.
+13. Ghi nhật ký.
+14. Đánh giá kết quả.
+15. Tiếp tục chu trình.
+
+Tần suất hoạt động phải phù hợp với khả năng runtime, dữ liệu và giới hạn API.
+
+Không tuyên bố BOT chạy 24/7 độc lập trình duyệt nếu hạ tầng hiện tại chưa hỗ trợ.
+
+## 30. AUTHENTICATION & SAFETY GATE
+
+Bắt buộc đăng nhập.
+
+Sau 48 giờ kể từ lần đăng nhập xác thực gần nhất:
+
+- Ngừng mở lệnh mới.
+- Duy trì quản lý vị thế bảo vệ khi có khả năng thực thi hợp lệ.
+- Cảnh báo người dùng.
+- Không tự khởi động lại BOT sau khi đăng nhập.
+
+Không coi refresh token hoặc heartbeat là lần đăng nhập xác thực mới.
+
+---
+
+# PART VIII – PREMIUM TRADING EXPERIENCE
+
+## 31. THREE USER MODES
+
+### SIMPLE MODE
+
+Dành cho người dùng phổ thông:
+
+- Chọn tài sản.
+- Mua/Bán.
+- Nhập số tiền.
+- Đòn bẩy.
+- TP/SL.
+- Rủi ro dự kiến.
+- Vị thế.
+- Đóng lệnh.
+- AI giải thích.
+
+### PRO MODE
+
+Dành cho giao dịch chuyên nghiệp:
+
+- Advanced Chart.
+- Order Book.
+- Market Depth.
+- Delta/CVD.
+- Volume Profile.
+- Funding.
+- Open Interest.
+- Advanced Orders.
+- Multi-Position.
+- Portfolio Risk.
+
+### AI AUTOPILOT
+
+Dành cho vận hành BOT:
+
+- Start.
+- Pause.
+- Stop.
+- Trạng thái.
+- Chiến lược.
+- Cơ hội.
+- Vị thế.
+- P/L.
+- Rủi ro.
+- Nhật ký.
+- Báo cáo.
+
+Ba chế độ dùng chung tài khoản và dữ liệu.
+
+## 32. NEXO PREMIUM DESIGN SYSTEM
+
+Thiết kế:
+
+- Premium Fintech.
+- Minimalist.
+- Professional.
+- High Performance.
+- Navy.
+- Cyan.
+- Electric Blue.
+- Dark/Light Mode.
+- Xanh lá tăng.
+- Đỏ đậm giảm.
+
+Desktop:
+
+- Biểu đồ là trung tâm.
+- Thanh điều hướng thu gọn.
+- Thanh trạng thái BOT nhỏ gọn.
+- Bảng giao dịch bên phải.
+- Vị thế và lịch sử bên dưới.
+- Tối ưu một khung màn hình.
+- Không làm mất chức năng để ép vừa màn hình.
+
+Mobile:
+
+- Mobile First.
+- Bottom Navigation.
+- Bottom Sheet.
+- Thao tác một tay.
+- Pinch-to-zoom.
+- Không tràn chiều ngang.
+- Tối ưu tốc độ.
+- Giữ khả năng truy cập đầy đủ.
+
+## 33. ADVANCED CHART TERMINAL
+
+Hỗ trợ:
+
+- Candlestick.
+- Line.
+- Area.
+- Heikin Ashi.
+- Zoom/Pan.
+- Crosshair.
+- Fullscreen.
+- Auto Scale.
+- Multi-Timeframe.
+- Indicator Presets.
+- Chart Layout Persistence.
+
+Hiển thị:
+
+- EMA.
+- RSI.
+- MFI.
+- MACD.
+- Supertrend.
+- VWAP.
+- Volume.
+- Fibonacci.
+- Các chỉ báo đã triển khai hợp lệ.
+
+Trực tiếp trên biểu đồ:
+
+- Entry.
+- TP.
+- SL.
+- Break-even.
+- Trailing Stop.
+- Liquidation Estimate.
+- Pending Order.
+- Buy/Sell Signal.
+- Historical Trades.
+
+Unified Tooltip ngay tại cây nến:
+
+- OHLC.
+- Volume.
+- Thời gian.
+- Phần trăm biến động.
+- Khoảng cách tới Entry.
+- P/L.
+- ROE.
+- Giá trị chỉ báo.
+- Thời gian còn lại của nến.
+
+## 34. SMART POSITION CENTER
+
+Mỗi vị thế hiển thị:
+
+- Symbol.
+- Long/Short.
+- Leverage.
+- Margin Mode.
+- Position Size.
+- Margin.
+- Entry Price.
+- Mark Price.
+- Liquidation Price.
+- Unrealized P/L.
+- Realized P/L.
+- ROE.
+- TP/SL.
+- Fee.
+- Funding.
+- Holding Time.
+- Manual/BOT.
+
+Nút thao tác nhanh:
+
+- TP/SL.
+- Đảo vị thế.
+- Đóng từng phần.
+- Đóng toàn bộ.
+- Xem trên biểu đồ.
+
+## 35. AI MARKET RADAR UI
+
+Hiển thị:
+
+- Danh sách cơ hội.
+- Tài sản.
+- Hướng tín hiệu.
+- Signal Score.
+- Market Regime.
+- Mức rủi ro.
+- Chiến lược.
+- Lý do.
+- Thời gian cập nhật.
+
+Cho phép:
+
+- Lọc.
+- Sắp xếp.
+- Tìm kiếm.
+- Watchlist.
+- Mở biểu đồ.
+- Xem giải thích.
+
+Không biến Radar thành danh sách tín hiệu mua bán thiếu kiểm chứng.
+
+## 36. AI TRADING COPILOT
+
+Trợ lý trong ứng dụng giải thích:
+
+- BOT đang làm gì?
+- Vì sao BOT chưa giao dịch?
+- Vì sao BOT chọn chiến lược này?
+- Rủi ro hiện tại là gì?
+- Vì sao giao dịch bị từ chối?
+- Vì sao vị thế được đóng?
+- Chiến lược nào đang suy giảm?
+- Chi phí ảnh hưởng thế nào?
+
+Ưu tiên bộ phân tích định lượng nội bộ.
+
+Gemini là tùy chọn khi đã có cấu hình hợp lệ.
+
+Không phụ thuộc dịch vụ AI trả phí để BOT hoạt động.
+
+AI ngôn ngữ không được trực tiếp quyết định khối lượng hoặc gửi lệnh ngoài Trading Engine và Risk Engine.
+
+---
+
+# PART IX – PERFORMANCE INTELLIGENCE
+
+## 37. EXECUTIVE DASHBOARD
+
+Trang tổng quan phải giúp người dùng hiểu tình trạng hệ thống trong vài giây.
+
+Hiển thị:
+
+- Tổng tài sản.
+- Vốn tham chiếu.
+- Lãi/lỗ hôm nay.
+- Lãi/lỗ tích lũy.
+- Drawdown.
+- Số vị thế.
+- Số lệnh.
+- Win Rate.
+- Profit Factor.
+- Trading Costs.
+- BOT Status.
+- Market Status.
+- Risk Status.
+- Exchange Status.
+
+Phân biệt rõ dữ liệu Paper, Demo và Live.
+
+Không trộn kết quả giữa các môi trường.
+
+## 38. AI TRADING JOURNAL
+
+Ghi nhật ký tự động:
+
+- Entry.
+- Exit.
+- Strategy.
+- Signal.
+- Market Regime.
+- Risk Approval.
+- Position Size.
+- Expected Cost.
+- Actual Cost.
+- P/L.
+- Reason.
+- Execution Source.
+- Strategy Version.
+
+Cho phép phân tích:
+
+- Theo ngày.
+- Theo tuần.
+- Theo tháng.
+- Theo tài sản.
+- Theo chiến lược.
+- Theo khung thời gian.
+- Theo trạng thái thị trường.
+
+## 39. TRADE REPLAY
+
+Phát lại giao dịch dựa trên dữ liệu lịch sử có sẵn.
+
+Hiển thị:
+
+- Thị trường tại thời điểm quyết định.
+- Tín hiệu.
+- Điểm vào.
+- Điểm ra.
+- TP/SL.
+- Biến động.
+- Lý do quyết định.
+- Kết quả.
+- Sai lệch thực thi.
+
+Không tái dựng dữ liệu chưa có rồi trình bày như lịch sử thực tế.
+
+## 40. AUTOMATED PERFORMANCE REPORT
+
+Báo cáo 24 giờ, tuần, tháng.
+
+Nội dung:
+
+- Vốn đầu kỳ.
+- Vốn cuối kỳ.
+- Net P/L.
+- Tổng phí.
+- Funding.
+- Drawdown.
+- Giao dịch thắng/thua.
+- Hiệu quả từng chiến lược.
+- Nguyên nhân suy giảm.
+- Rủi ro.
+- Sự cố hệ thống.
+- Đề xuất nghiên cứu.
+- Trạng thái BOT.
+
+Cho phép xuất CSV và báo cáo có thể in.
+
+---
+
+# PART X – SYSTEM RELIABILITY
+
+## 41. SMART NOTIFICATION CENTER
+
+Thông báo:
+
+- BOT Start/Pause/Stop.
+- Cơ hội mới.
+- Lệnh mở.
+- Lệnh khớp.
+- Lệnh đóng.
+- TP/SL.
+- Risk Lock.
+- Exchange Error.
+- Network Error.
+- Data Stale.
+- Authentication Expiry.
+- Strategy Drift.
+- Emergency Stop.
+
+Chống thông báo trùng lặp.
+
+Thông báo gọn, không che biểu đồ.
+
+PWA và Web Push nếu hạ tầng hỗ trợ.
+
+## 42. PERFORMANCE OPTIMIZATION
+
+- Lazy Loading.
+- Code Splitting.
+- Incremental Chart Update.
+- WebSocket Reuse.
+- REST Fallback.
+- Request Deduplication.
+- Caching.
+- Backpressure.
+- Batch Processing.
+- Virtualized Lists.
+- Efficient State Management.
+- Responsive Rendering.
+
+Không mở nhiều kết nối dư thừa.
+
+Đo hiệu năng thực tế thay vì tuyên bố tốc độ không có bằng chứng.
+
+## 43. SECURITY ARCHITECTURE
+
+- Secure Authentication.
+- Session Management.
+- Server-side Authorization.
+- Rate Limiting.
+- Input Validation.
+- Secure API Signing.
+- Secret Isolation.
+- Audit Logging.
+- Atomic State Update.
+- Optimistic Concurrency Control.
+- Replay Protection.
+
+Không tiết lộ API Key, API Secret, Passphrase hoặc thông tin xác thực.
+
+Không đưa secret ra frontend hoặc repository.
+
+Không cho AI truy cập trực tiếp secret.
+
+## 44. DATA INTEGRITY
+
+Giữ nguyên Neon PostgreSQL hiện hữu.
+
+Bảo toàn:
+
+- Accounts.
+- Settings.
+- Balances.
+- Positions.
+- Orders.
+- Trade History.
+- BOT Sessions.
+- Risk Settings.
+- Strategy Results.
+- Audit Logs.
+
+Migration:
+
+- Idempotent.
+- Non-destructive.
+- Có phương án phục hồi.
+- Kiểm tra schema.
+- Kiểm tra dữ liệu.
+- Kiểm tra tính nhất quán.
+
+Desktop và Mobile đồng bộ theo tài khoản.
+
+Không dùng localStorage làm nguồn dữ liệu chính cho trạng thái giao dịch.
+
+## 45. RUNTIME & INFRASTRUCTURE
+
+Tận dụng:
+
+- GitHub.
+- GitHub Actions.
+- Vercel.
+- Neon PostgreSQL.
+- Bitget API.
+- PWA.
+
+Ưu tiên giữ cấu trúc 4 serverless API hiện hữu.
+
+Kiểm tra giới hạn thực tế của Vercel Cron và serverless runtime.
+
+Nếu không đáp ứng tần suất BOT mong muốn:
+
+- Báo cáo giới hạn cụ thể.
+- Tách Execution Engine khỏi giao diện theo kiến trúc phù hợp.
+- Đề xuất phương án miễn phí khả thi.
+- Không tự đăng ký hoặc mua dịch vụ.
+
+Không mô phỏng heartbeat để giả vờ BOT đang chạy.
+
+---
+
+# PART XI – PRODUCT COMPLETENESS
+
+## 46. MULTILINGUAL SYSTEM
+
+Hỗ trợ:
+
+- Tiếng Việt.
+- English.
+
+Đồng nhất toàn bộ:
+
+- Menu.
+- Tooltip.
+- Dialog.
+- Notification.
+- Error.
+- Settings.
+- Reports.
+- Help Center.
+
+Kiến trúc sẵn sàng mở rộng ngôn ngữ.
+
+## 47. ONE-TIME SETUP
+
+Rà soát toàn bộ cấu hình hiện hữu trước.
+
+Nếu cần bổ sung ENV:
+
+- Tạo duy nhất một file cấu hình nhập hàng loạt.
+- Điền sẵn giá trị không bí mật đã xác minh.
+- Đánh dấu rõ giá trị còn thiếu.
+- Không đưa secret vào file chia sẻ.
+- Không ghi đè cấu hình ngoài phạm vi.
+
+Chỉ yêu cầu chủ dự án thực hiện thao tác cần quyền xác nhận, OTP hoặc nhập secret.
+
+## 48. HELP CENTER
+
+Tích hợp hướng dẫn:
+
+- Bắt đầu sử dụng.
+- Simple Mode.
+- Pro Mode.
+- AI Autopilot.
+- Bitget Connection.
+- Paper Trading.
+- Demo Trading.
+- Risk Management.
+- Strategy Lab.
+- Trade Replay.
+- Troubleshooting.
+- Security.
+
+## 49. NEXO V8.0 WHITEPAPER
+
+Viết Whitepaper chuyên nghiệp:
+
+- Executive Summary.
+- Product Vision.
+- Quantitative Research.
+- Multi-Agent Architecture.
+- Market Intelligence.
+- Strategy Engine.
+- Adaptive Learning.
+- Capital Guardian.
+- Execution Engine.
+- BOT Lifecycle.
+- Data Architecture.
+- Security.
+- Backtest Methodology.
+- Validation Standards.
+- Risk Disclosure.
+- Infrastructure.
+- Roadmap.
+
+Tài liệu phải phân biệt tính năng đã triển khai, tính năng đang nghiên cứu và định hướng tương lai.
+
+---
+
+# PART XII – EXECUTION & ACCEPTANCE
+
+## 50. CONSOLIDATED DEVELOPMENT ROADMAP
+
+Thực hiện liên tục theo các nhóm nội bộ:
+
+### PHASE A – TRADING FOUNDATION
+
+- Sửa Bitget Demo.
+- Profile Switching.
+- Execution.
+- Reconciliation.
+- Database Integrity.
+- BOT Lock.
+- Security.
+
+### PHASE B – QUANT INTELLIGENCE
+
+- Market Data.
+- Market Radar.
+- Strategy Library.
+- Regime Detection.
+- Signal Engine.
+- Opportunity Ranking.
+
+### PHASE C – CAPITAL INTELLIGENCE
+
+- Risk Engine.
+- Position Sizing.
+- Portfolio Risk.
+- Profit Protection.
+- Emergency Protection.
+
+### PHASE D – AUTONOMOUS RESEARCH
+
+- Research Lab.
+- Backtest.
+- Champion–Challenger.
+- Strategy Validation.
+- Drift Detection.
+- Controlled Learning.
+
+### PHASE E – PREMIUM EXPERIENCE
+
+- Simple Mode.
+- Pro Mode.
+- AI Autopilot.
+- Chart Terminal.
+- Copilot.
+- Journal.
+- Dashboard.
+
+### PHASE F – PRODUCTION HARDENING
+
+- Full Testing.
+- Security.
+- Performance.
+- Documentation.
+- GitHub Actions.
+- Production Deployment.
+
+Không yêu cầu người dùng gửi prompt riêng cho từng Phase.
+
+Không đánh dấu Phase hoàn thành khi mới có giao diện hoặc dữ liệu minh họa.
+
+## 51. MANDATORY TESTING
+
+Bắt buộc:
+
+- npm ci.
+- Lint.
+- Build.
+- Unit Tests.
+- Integration Tests.
+- Regression Tests.
+- Security Tests.
+- Database Tests.
+- BOT Concurrency Tests.
+- Trading Execution Tests.
+- Risk Engine Tests.
+- Responsive UI Tests.
+- Strategy Validation Tests.
+
+Kiểm thử đặc biệt:
+
+- API Timeout.
+- Duplicate Order.
+- Partial Fill.
+- Unknown Order State.
+- Stale Data.
+- Insufficient Margin.
+- Exchange Rejection.
+- Profile Switching.
+- Reverse Position.
+- TP/SL.
+- Multiple Positions.
+- Multiple Devices.
+- BOT Recovery.
+- Authentication Expiry.
+- Emergency Stop.
+- Strategy Rejection.
+- Risk Override Attempt.
+- Database Conflict.
+
+Không bỏ qua test.
+
+Không sửa test chỉ để đạt PASS.
+
+Không tạo kết quả kiểm thử giả.
+
+## 52. GO LIVE SAFETY GATE
+
+Triển khai ứng dụng lên Vercel Production khi đáp ứng tiêu chuẩn kỹ thuật.
+
+Trong toàn bộ đợt nâng cấp:
+
+PAPER_ONLY=true
+
+LIVE_TRADING_ENABLED=false
+
+Không tự động mở khóa giao dịch tiền thật.
+
+Không thực hiện giao dịch thật trong quá trình kiểm thử.
+
+Không yêu cầu nạp tiền thật để nghiệm thu.
+
+Việc kích hoạt giao dịch thật phải là quyết định riêng, có xác nhận rõ ràng và giới hạn rủi ro được thiết lập trước.
+
+## 53. FINAL DELIVERY REPORT
+
+Báo cáo:
+
+- Phiên bản thực tế.
+- Commit SHA.
+- GitHub Actions.
+- Vercel Deployment.
+- Database Status.
+- Exchange Status.
+- BOT Runtime Status.
+- Security Status.
+- Risk Engine Status.
+- Strategy Registry.
+- Backtest Results.
+- Out-of-sample Results.
+- Paper Trading Results.
+- Danh sách chức năng hoàn thành.
+- Danh sách chức năng chưa hoàn thành.
+- Giới hạn hạ tầng.
+- Rủi ro còn tồn tại.
+- Các thao tác thực sự cần chủ dự án thực hiện.
+
+Không công bố tỷ lệ thắng hoặc lợi nhuận dự kiến khi chưa có bằng chứng kiểm định.
+
+## 54. FINAL MASTER INSTRUCTION
+
+NEXO không được tối ưu để giao dịch nhiều nhất.
+
+NEXO phải tối ưu để nhận diện cơ hội có chất lượng, giao dịch có kỷ luật, kiểm soát chi phí, hạn chế rủi ro và cải thiện hiệu quả dựa trên bằng chứng.
+
+Ưu tiên bộ não giao dịch hơn hiệu ứng giao diện.
+
+Ưu tiên hiệu quả ngoài mẫu hơn kết quả backtest đẹp.
+
+Ưu tiên bảo vệ vốn hơn việc cố đạt mục tiêu lợi nhuận.
+
+Ưu tiên tự động hóa có kiểm soát hơn tự động hóa thiếu giới hạn.
+
+Xây dựng một nền tảng mà người dùng có thể sử dụng dễ dàng, trong khi hệ thống xử lý những nghiệp vụ phức tạp bên trong.
+
+**NEXO TRADE AI V8.0**
+
+**AUTONOMOUS TRADING INTELLIGENCE**
+
+**RESEARCH. ADAPT. TRADE. PROTECT. IMPROVE.**
+
+**SIMPLE OUTSIDE. INTELLIGENT INSIDE.**
+
+START IMPLEMENTATION FROM THE CURRENT VERIFIED CODEBASE.

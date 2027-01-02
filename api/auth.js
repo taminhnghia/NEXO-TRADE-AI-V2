@@ -199,7 +199,7 @@ export function createAuthHandler(deps = {}) {
         stage = 'set_cookie';
         setSessionCookie(res, req, token);
         stage = 'append_log';
-        await storage.appendLog('AUTH', 'Thiết lập tài khoản bảo mật V6.2.1', `${email} · ${deviceLabel}`, 'good', now).catch((err) => {
+        await storage.appendLog('AUTH', 'Thiết lập tài khoản bảo mật V8.0.0', `${email} · ${deviceLabel}`, 'good', now).catch((err) => {
           logAuthError(correlationId, 'append_log_setup', err, 'warn');
         });
         stage = 'list_sessions';

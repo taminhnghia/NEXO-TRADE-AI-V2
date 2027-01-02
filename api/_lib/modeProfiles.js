@@ -36,8 +36,27 @@ export async function switchExecutionMode({ storage, targetMode, configuredMode,
     try {
       if (!adapter.isConfigured()) return reject('DEMO_NOT_VERIFIED', 'Không thể xác minh tài khoản Bitget Demo.');
       const exposure = await adapter.checkFlatAccount();
-      if (!exposure.verified || !exposure.flat) return reject('DEMO_EXPOSURE_UNVERIFIED', 'Chưa xác minh tài khoản Demo không có vị thế hoặc lệnh chờ trên toàn bộ hợp đồng.');
-    } catch { return reject('DEMO_EXPOSURE_UNVERIFIED', 'Không kiểm tra được toàn bộ vị thế/lệnh chờ Bitget Demo.'); }
+      if (!exposure.verified || !exposure.flat) {
+        return {
+          ...reject(
+            'DEMO_EXPOSURE_UNVERIFIED',
+            exposure.messageVi || 'Chưa xác minh tài khoản Demo không có vị thế hoặc lệnh chờ trên toàn bộ hợp đồng.'
+          ),
+          ...(exposure.failedStep ? { failedStep: exposure.failedStep } : {}),
+          ...(exposure.endpoint ? { endpoint: exposure.endpoint } : {}),
+          ...(exposure.errorCode ? { detailCode: exposure.errorCode } : {}),
+          ...(Number.isFinite(exposure.positions) ? { positions: exposure.positions } : {}),
+          ...(Number.isFinite(exposure.orders) ? { orders: exposure.orders } : {}),
+          ...(Number.isFinite(exposure.pendingPlans) ? { pendingPlans: exposure.pendingPlans } : {}),
+        };
+      }
+    } catch (err) {
+      const code = String(err?.code || 'EXCHANGE_CHECK_FAILED').replace(/[^A-Z0-9_-]/gi, '').slice(0, 40) || 'EXCHANGE_CHECK_FAILED';
+      return {
+        ...reject('DEMO_EXPOSURE_UNVERIFIED', `Không kiểm tra được toàn bộ vị thế/lệnh chờ Bitget Demo (mã ${code}).`),
+        detailCode: code,
+      };
+    }
   }
   // No accepted Demo order exists in the durable ledger, so the original Cloud ledger stays Paper.
   const source = snapshot.activeMode || 'paper';

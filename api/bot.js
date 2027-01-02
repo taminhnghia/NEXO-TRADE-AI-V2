@@ -12,6 +12,7 @@ import { createBitgetDemoAdapter, readDemoOverview } from './_lib/bitgetAdapter.
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { fetchOrderFlowSnapshot } from './_lib/market.js';
 import { getRuntime, modeHttpResponse } from './_lib/runtime.js';
+import { answerV8Copilot, buildV8IntelligenceSnapshot, scanV8MarketRadar } from './_lib/v8Intelligence.js';
 
 export function createBotHandler(deps = {}) {
   return async function handler(req, res) {
@@ -173,6 +174,55 @@ export function createBotHandler(deps = {}) {
           liveTradingEnabled: LIVE_TRADING_ENABLED,
           serverNow: now,
         });
+      }
+
+      // GET /api/bot?action=v8-intelligence — 12-agent cycle, 24-strategy summary, portfolio risk & runtime honesty
+      if (req.method === 'GET' && action === 'v8-intelligence') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const [ws, bot] = await Promise.all([storage.getWorkspace(), storage.getBotLock()]);
+        const symbol = req?.query?.symbol ? String(req.query.symbol).toUpperCase() : ws.state.pair;
+        const frame = req?.query?.frame ? String(req.query.frame) : ws.state.frame;
+        const snapshot = await buildV8IntelligenceSnapshot({
+          workspaceState: ws.state,
+          bot,
+          runtimeMode: storageInfo.runtimeMode,
+          bars: Array.isArray(deps.v8Bars) ? deps.v8Bars : null,
+          marketProvider: deps.v8MarketProvider || null,
+          symbol,
+          frame,
+          now,
+        });
+        return sendJson(res, 200, snapshot);
+      }
+
+      // GET /api/bot?action=v8-radar — On-demand public Bitget market opportunity radar (zero fabricated data)
+      if (req.method === 'GET' && action === 'v8-radar') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const frame = req?.query?.frame ? String(req.query.frame) : '15m';
+        const radar = await scanV8MarketRadar({
+          frame,
+          ...(deps.v8MarketProvider ? { marketProvider: deps.v8MarketProvider } : {}),
+          now,
+        });
+        return sendJson(res, 200, radar);
+      }
+
+      // POST /api/bot?action=v8-copilot — Read-only deterministic Quantitative AI Copilot (zero execution authority)
+      if (req.method === 'POST' && action === 'v8-copilot') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const [ws, bot] = await Promise.all([storage.getWorkspace(), storage.getBotLock()]);
+        const ans = answerV8Copilot({
+          query: typeof body.query === 'string' ? body.query.slice(0, 400) : '',
+          lang: body.lang === 'en' ? 'en' : 'vi',
+          workspaceState: ws.state,
+          bot,
+          bars: Array.isArray(deps.v8Bars) ? deps.v8Bars : [],
+          now,
+        });
+        return sendJson(res, 200, ans);
       }
 
       // GET /api/bot — Status, lock metadata, and server execution health (allowed after 48h)
@@ -406,7 +456,7 @@ export function createBotHandler(deps = {}) {
 export default async function modeAwareBot(req, res) {
   const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
   if (req.method === 'GET' && action === 'orderflow') return createBotHandler()(req,res);
-  const bypass = ['stop','pause','emergency-stop','emergency_stop'].includes(action);
+  const bypass = ['stop','pause','emergency-stop','emergency_stop','v8-copilot'].includes(action);
   const mutation = (req.method === 'POST' || action === 'tick') && !bypass;
   try {
     if (mutation && !(action === 'tick' && verifyCronSecret(req))) {

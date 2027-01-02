@@ -38,7 +38,7 @@ function mockRes() {
 }
 
 // 1. Hard safety invariants & strict 4 Vercel serverless functions
-assert.equal(APP_VERSION, '6.2.1');
+assert.equal(APP_VERSION, '8.0.0');
 assert.equal(PAPER_ONLY, true);
 assert.equal(LIVE_TRADING_ENABLED, false);
 assert.equal(resolveExecutionMode({ EXECUTION_MODE: 'live' }), 'paper');
@@ -308,13 +308,13 @@ assert.ok(mobilePos.top >= 12 && mobilePos.top + 96 <= 256);
 
 // 8. UI Acceptance Hotfix & security checks on HTML / JS
 const html = fs.readFileSync('public/index.html', 'utf8');
-assert.match(html, /id="appVersionBadge"[^>]*>V6\.2\.1/, 'Version badge must display V6.2.1');
+assert.match(html, /id="appVersionBadge"[^>]*>V8\.0\.0/, 'Version badge must display V8.0.0');
 assert.match(html, /<canvas id="fChart" aria-label="[^"]+"><\/canvas>/, 'Native title attribute must be removed from #fChart');
 assert.ok(html.includes('id="emergencyStopBtn"'), 'Emergency Stop must be visible in terminal rail');
 assert.ok(html.includes('id="strategyLabPage"'), 'Strategy Lab page must be mounted');
 assert.ok(html.includes('id="nexoAuthGate"'), 'Auth gate banner must be mounted');
 assert.ok(html.includes('id="langToggle"') && html.includes('id="themeToggle"'), 'VI/EN and theme toggles must exist');
-assert.ok(html.includes('strategy-lab.js?v=6.2.1') && html.includes('ui-terminal.js?v=6.2.1'));
+assert.ok(html.includes('strategy-lab.js?v=8.0.0') && html.includes('ui-terminal.js?v=8.0.0'));
 
 const uiSrc = fs.readFileSync('public/ui-terminal.js', 'utf8');
 for (const [name, src] of [['ui-terminal.js', uiSrc], ['chart-trading.js', ctSrc]]) {

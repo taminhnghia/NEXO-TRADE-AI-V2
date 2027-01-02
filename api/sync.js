@@ -15,6 +15,7 @@ import { buildDailyReport } from './_lib/dailyReport.js';
 import { createExecutionRouter } from './_lib/execution.js';
 import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { getRuntime, modeHttpResponse } from './_lib/runtime.js';
+import { executeSafeReversePosition } from './_lib/v8Intelligence.js';
 
 export function createSyncHandler(deps = {}) {
   return async function handler(req, res) {
@@ -1107,6 +1108,33 @@ export function createSyncHandler(deps = {}) {
           liveTradingEnabled: LIVE_TRADING_ENABLED,
           serverNow: now,
         });
+      }
+
+      // POST /api/sync?action=reverse-position — Two-step safe reverse (Reduce-Only close first, confirm, then open opposite)
+      if (req.method === 'POST' && action === 'reverse-position') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const schema = await readSchema();
+        if (!schema.ready) {
+          return sendJson(res, 503, {
+            ok: false,
+            error: 'DB_SCHEMA_MISSING',
+            message: `Schema Neon chưa đầy đủ. Hãy chạy ${schema.requiredMigration || 'neon/005_v621_consolidated_idempotent.sql'}.`,
+            schemaReadiness: schema,
+            serverNow: now,
+          });
+        }
+        const revRes = await executeSafeReversePosition({ storage, executionRouter, body, now });
+        if (revRes.ok && typeof storage.appendLog === 'function') {
+          await storage.appendLog(
+            'CHART_TRADE',
+            'Đảo vị thế an toàn 2 bước',
+            `${revRes.position?.side === 1 ? 'LONG' : 'SHORT'} · ${revRes.executionMode}`,
+            'info',
+            now
+          ).catch(() => {});
+        }
+        return sendJson(res, revRes.ok ? 200 : (revRes.status || 409), revRes);
       }
 
       res.setHeader('Allow', 'GET, PUT, POST');
