@@ -43,12 +43,12 @@ function mockRes() {
 }
 
 async function run() {
-  // 0. Unified V8.0.0 invariants
-  assert.equal(APP_VERSION, '8.0.0');
+  // 0. Unified V10.0.0 invariants
+  assert.equal(APP_VERSION, '10.0.0');
   assert.equal(PAPER_ONLY, true);
   assert.equal(LIVE_TRADING_ENABLED, false);
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  assert.equal(pkg.version, '8.0.0');
+  assert.equal(pkg.version, '10.0.0');
   const apiFiles = fs.readdirSync('api').filter((f) => f.endsWith('.js')).sort();
   assert.deepEqual(apiFiles, ['auth.js', 'bot.js', 'db-health.js', 'sync.js']);
   assert.deepEqual(Object.keys(pkg.dependencies), ['@neondatabase/serverless']);
@@ -196,7 +196,7 @@ async function run() {
     const syncGet = mockRes();
     await syncHandler(mockReq({ method: 'GET', url: '/api/sync', headers: authHeaders }), syncGet);
     assert.equal(syncGet.statusCode, 200);
-    assert.equal(syncGet.body.version, '8.0.0');
+    assert.equal(syncGet.body.version, '10.0.0');
     assert.equal(syncGet.body.schemaReadiness.ready, false);
     assert.deepEqual(syncGet.body.schemaReadiness.missingTables, ['execution_orders', 'auth_rate_limits']);
 
@@ -264,7 +264,7 @@ async function run() {
 
   // 3. Frontend readiness & safety checks
   const cloudSync = fs.readFileSync('public/cloud-sync.js', 'utf8');
-  assert.ok(cloudSync.includes('V8.0.0'));
+  assert.ok(cloudSync.includes('V10.0.0'));
   assert.ok(cloudSync.includes('schemaReadiness'));
   assert.ok(cloudSync.includes('DB_SCHEMA_MISSING'));
   assert.equal(/\.innerHTML\b/.test(cloudSync), false);
@@ -274,11 +274,11 @@ async function run() {
   assert.ok(futures.includes('DB_SCHEMA_MISSING'));
 
   const html = fs.readFileSync('public/index.html', 'utf8');
-  assert.ok(html.includes('V8.0.0'));
-  assert.ok(html.includes('cloud-sync.js?v=8.0.0'));
+  assert.ok(html.includes('V10.0.0'));
+  assert.ok(html.includes('cloud-sync.js?v=10.0.0'));
   assert.equal(/6\.2\.0/.test(html), false, 'No stale 6.2.0 refs in index.html');
 
-  console.log('V8.0.0 CONSOLIDATED DB MIGRATION & SCHEMA READINESS TESTS PASSED');
+  console.log('V10.0.0 CONSOLIDATED DB MIGRATION & SCHEMA READINESS TESTS PASSED');
 }
 
 run().catch((err) => {

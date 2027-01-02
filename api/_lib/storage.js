@@ -1851,7 +1851,7 @@ export function createStorage(options = {}) {
     });
   }
 
-  // ---------- V8.0.0: Read-Only Database Schema Readiness Check ----------
+  // ---------- V10.0.0: Read-Only Database Schema Readiness Check ----------
   const REQUIRED_RUNTIME_TABLES = [
     'auth_config',
     'auth_sessions',

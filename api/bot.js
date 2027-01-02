@@ -13,6 +13,23 @@ import { getAction, readJsonBody, sendJson } from './_lib/http.js';
 import { fetchOrderFlowSnapshot } from './_lib/market.js';
 import { getRuntime, modeHttpResponse } from './_lib/runtime.js';
 import { answerV8Copilot, buildV8IntelligenceSnapshot, scanV8MarketRadar } from './_lib/v8Intelligence.js';
+import {
+  analyzeFounderTradeHistory,
+  buildCapitalShieldOverview,
+  resolveSafetyFlags,
+} from './_lib/capitalShield.js';
+import {
+  CMS_BLOCK_TYPES,
+  DEFAULT_MEMBERSHIP_PLANS,
+  EIGHT_CORE_PILLARS,
+  EMERGENCY_CONTROLS_DEFAULT,
+  ROLE_PERMISSIONS,
+  buildAuditEntry,
+  createDefaultCmsPages,
+  createTreasurySnapshot,
+  proposeCapitalAllocation,
+  simulateCapitalGrowth,
+} from './_lib/enterpriseCore.js';
 
 export function createBotHandler(deps = {}) {
   return async function handler(req, res) {
@@ -223,6 +240,154 @@ export function createBotHandler(deps = {}) {
           now,
         });
         return sendJson(res, 200, ans);
+      }
+
+      // GET /api/bot?action=v10-overview — Consolidated 8-pillar Command Center snapshot
+      if (req.method === 'GET' && action === 'v10-overview') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const [ws, bot, schemaReadiness] = await Promise.all([storage.getWorkspace(), storage.getBotLock(), readSchema()]);
+        const flags = resolveSafetyFlags();
+        return sendJson(res, 200, {
+          ok: true,
+          version: APP_VERSION,
+          pillars: EIGHT_CORE_PILLARS,
+          safetyFlags: flags,
+          capitalShield: buildCapitalShieldOverview({ workspaceState: ws.state, bot, schemaReady: schemaReadiness.ready, now }),
+          treasury: createTreasurySnapshot(),
+          emergencyControls: EMERGENCY_CONTROLS_DEFAULT,
+          membershipPlans: DEFAULT_MEMBERSHIP_PLANS,
+          roles: Object.keys(ROLE_PERMISSIONS),
+          runtimeHonesty: {
+            runtimeMode: storageInfo.runtimeMode,
+            liveTradingEnabled: false,
+            paperOnly: PAPER_ONLY,
+            noteVi: 'Tất cả cờ thương mại, giao dịch thật và chuyển vốn tự động đều đang KHÓA phía server.',
+            noteEn: 'All commercial, live-trading, and auto-transfer flags are server-side LOCKED.',
+          },
+          serverNow: now,
+        });
+      }
+
+      // GET /api/bot?action=v10-capital-shield — Capital Shield 360° 7-layer diagnostics & 5%+ daily research target
+      if (req.method === 'GET' && action === 'v10-capital-shield') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const [ws, bot, schemaReadiness] = await Promise.all([storage.getWorkspace(), storage.getBotLock(), readSchema()]);
+        return sendJson(res, 200, buildCapitalShieldOverview({
+          workspaceState: ws.state,
+          bot,
+          profileId: String(req?.query?.profile || 'BALANCED'),
+          schemaReady: schemaReadiness.ready,
+          now,
+        }));
+      }
+
+      // GET /api/bot?action=v10-treasury — Segregated 8-fund Corporate Treasury view (zero fake revenue)
+      if (req.method === 'GET' && action === 'v10-treasury') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        return sendJson(res, 200, {
+          ok: true,
+          version: APP_VERSION,
+          flags: resolveSafetyFlags(),
+          treasury: createTreasurySnapshot(),
+          serverNow: now,
+        });
+      }
+
+      // GET /api/bot?action=v10-cms — Dynamic Website CMS & page builder inventory
+      if (req.method === 'GET' && action === 'v10-cms') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        return sendJson(res, 200, {
+          ok: true,
+          version: APP_VERSION,
+          blockTypes: CMS_BLOCK_TYPES,
+          pages: createDefaultCmsPages(),
+          serverNow: now,
+        });
+      }
+
+      // POST /api/bot?action=v10-founder-lab — Analyze imported Bitget trade history (read-only research)
+      if (req.method === 'POST' && action === 'v10-founder-lab') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const analysis = analyzeFounderTradeHistory(body.trades ?? body.csv ?? '', {
+          referenceCapital: Number(body.referenceCapital || 100),
+        });
+        return sendJson(res, analysis.ok ? 200 : 400, { ...analysis, version: APP_VERSION, serverNow: now });
+      }
+
+      // POST /api/bot?action=v10-simulate — Capital Growth simulator (ADVERSE / BASE / FAVORABLE)
+      if (req.method === 'POST' && action === 'v10-simulate') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: true, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const sim = simulateCapitalGrowth({
+          initialCapital: Number(body.initialCapital ?? 1000),
+          months: Number(body.months ?? 12),
+          monthlySubRevenue: Number(body.monthlySubRevenue ?? 0),
+          monthlyPerfFee: Number(body.monthlyPerfFee ?? 0),
+          monthlyExpenses: Number(body.monthlyExpenses ?? 0),
+          reinvestPct: Number(body.reinvestPct ?? 0),
+          scenario: body.scenario || 'BASE',
+        });
+        return sendJson(res, 200, { ok: true, version: APP_VERSION, simulation: sim, serverNow: now });
+      }
+
+      // POST /api/bot?action=v10-allocation-propose — Maker-Checker capital allocation proposal (never auto-transfers!)
+      if (req.method === 'POST' && action === 'v10-allocation-propose') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        const proposal = proposeCapitalAllocation({
+          netVerifiedCashFlow: Number(body.netVerifiedCashFlow ?? 0),
+          taxDue: Number(body.taxDue ?? 0),
+          operatingDue: Number(body.operatingDue ?? 0),
+          refundReserveDue: Number(body.refundReserveDue ?? 0),
+          emergencyReserveBalance: Number(body.emergencyReserveBalance ?? 0),
+          minEmergencyReserve: Number(body.minEmergencyReserve ?? 0),
+          ratios: body.ratios || { proprietaryTradingPct: 40, corporateReservePct: 30, businessGrowthPct: 30 },
+          proposedBy: authCheck.session?.deviceLabel || 'owner',
+          isAiActor: body.isAiActor === true,
+          flags: resolveSafetyFlags(),
+        });
+        return sendJson(res, proposal.ok ? 200 : 400, { ...proposal, version: APP_VERSION, serverNow: now });
+      }
+
+      // POST /api/bot?action=v10-emergency-control — Independent corporate emergency switch (fresh auth + confirm required)
+      if (req.method === 'POST' && action === 'v10-emergency-control') {
+        const authCheck = await authenticateRequest(req, storage, { allowExpired: false, now });
+        if (!authCheck.ok) return sendJson(res, authCheck.status, authCheck);
+        if (body.confirm !== true) {
+          return sendJson(res, 400, { ok: false, error: 'EXPLICIT_CONFIRMATION_REQUIRED', message: 'Cần xác nhận rõ ràng (confirm: true) để thay đổi công tắc khẩn cấp doanh nghiệp.' });
+        }
+        const controlKey = String(body.control || '');
+        if (!(controlKey in EMERGENCY_CONTROLS_DEFAULT)) {
+          return sendJson(res, 400, { ok: false, error: 'INVALID_CONTROL', message: 'Công tắc khẩn cấp không hợp lệ.' });
+        }
+        const enabled = Boolean(body.enabled);
+        const audit = buildAuditEntry({
+          actor: authCheck.session?.deviceLabel || 'owner',
+          role: 'SUPER_ADMIN',
+          action: `EMERGENCY_CONTROL:${controlKey}`,
+          target: controlKey,
+          previousValue: { enabled: EMERGENCY_CONTROLS_DEFAULT[controlKey] },
+          newValue: { enabled },
+          reason: String(body.reason || 'Operator action'),
+          now,
+        });
+        if (typeof storage.appendLog === 'function') {
+          await storage.appendLog('EMERGENCY', `Corporate control: ${controlKey}=${enabled}`, audit.reason || 'manual', 'info', now).catch(() => {});
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          version: APP_VERSION,
+          control: controlKey,
+          enabled,
+          autoClosedPositions: false,
+          audit,
+          serverNow: now,
+        });
       }
 
       // GET /api/bot — Status, lock metadata, and server execution health (allowed after 48h)
@@ -456,7 +621,7 @@ export function createBotHandler(deps = {}) {
 export default async function modeAwareBot(req, res) {
   const action = (req._nexoAction || getAction(req, 'status')).toLowerCase();
   if (req.method === 'GET' && action === 'orderflow') return createBotHandler()(req,res);
-  const bypass = ['stop','pause','emergency-stop','emergency_stop','v8-copilot'].includes(action);
+  const bypass = ['stop','pause','emergency-stop','emergency_stop','v8-copilot','v10-founder-lab','v10-simulate','v10-allocation-propose'].includes(action);
   const mutation = (req.method === 'POST' || action === 'tick') && !bypass;
   try {
     if (mutation && !(action === 'tick' && verifyCronSecret(req))) {

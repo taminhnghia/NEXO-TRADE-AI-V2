@@ -49,7 +49,7 @@ async function run() {
   const now = 1_765_000_000_000;
 
   // 1. Version & hard safety invariants
-  assert.equal(APP_VERSION, '8.0.0');
+  assert.equal(APP_VERSION, '10.0.0');
   assert.equal(PAPER_ONLY, true);
   assert.equal(LIVE_TRADING_ENABLED, false);
   const apiEntries = fs.readdirSync('api').filter((f) => f.endsWith('.js')).sort();
@@ -323,8 +323,8 @@ async function run() {
     assert.ok(!/\.innerHTML\s*=|\.outerHTML\s*=|document\.write\(|\beval\(|new Function\(/.test(src), `${file} must not use unsafe DOM/eval sinks`);
   }
   const html = fs.readFileSync('public/index.html', 'utf8');
-  assert.ok(html.includes('nexo-v8-engine.js?v=8.0.0'));
-  assert.ok(html.includes('v8-os.js?v=8.0.0'));
+  assert.ok(html.includes('nexo-v8-engine.js?v=10.0.0'));
+  assert.ok(html.includes('v8-os.js?v=10.0.0'));
   assert.ok(html.includes('data-nexo-auth="locked"'));
   assert.ok(fs.existsSync('public/whitepaper.md'));
 

@@ -52,12 +52,12 @@ function mockResponse(data, code = '00000', msg = 'success', status = 200) {
 }
 
 async function run() {
-  // 0. Hard V8.0.0 invariants
-  assert.equal(APP_VERSION, '8.0.0');
+  // 0. Hard V10.0.0 invariants
+  assert.equal(APP_VERSION, '10.0.0');
   assert.equal(PAPER_ONLY, true);
   assert.equal(LIVE_TRADING_ENABLED, false);
   const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  assert.equal(pkg.version, '8.0.0');
+  assert.equal(pkg.version, '10.0.0');
   assert.equal(Object.keys(pkg.dependencies).length, 1);
   assert.deepEqual(fs.readdirSync('api').filter((f) => f.endsWith('.js')).sort(), ['auth.js', 'bot.js', 'db-health.js', 'sync.js']);
 
@@ -327,7 +327,7 @@ async function run() {
     else process.env.ADMIN_PASSCODE = prevPass;
   }
 
-  // 10. UI static safety & V8.0.0 localization checks
+  // 10. UI static safety & V10.0.0 localization checks
   const uiSrc = fs.readFileSync('public/ui-terminal.js', 'utf8');
   assert.equal(/\.innerHTML\b/.test(uiSrc), false);
   assert.equal(/\beval\s*\(/.test(uiSrc), false);
@@ -336,7 +336,7 @@ async function run() {
   assert.ok(uiSrc.includes('PAPER') && uiSrc.includes('BITGET DEMO') && uiSrc.includes('LIVE: LOCKED (OFF)'));
 
   const html = fs.readFileSync('public/index.html', 'utf8');
-  assert.ok(html.includes('V8.0.0'));
+  assert.ok(html.includes('V10.0.0'));
   assert.ok(html.includes('data-nexo-auth="locked"'));
   assert.match(html, /<canvas id="fChart" aria-label="[^"]+"><\/canvas>/);
 
@@ -583,7 +583,7 @@ async function run() {
     assert.match(nodes.get('fLong').title, /cần xác thực 48h/);
   }
 
-  console.log('V8.0.0 BITGET DEMO UTA, RECONCILIATION & BOT RECOVERY TESTS PASSED');
+  console.log('V10.0.0 BITGET DEMO UTA, RECONCILIATION & BOT RECOVERY TESTS PASSED');
 }
 
 run().catch((err) => {

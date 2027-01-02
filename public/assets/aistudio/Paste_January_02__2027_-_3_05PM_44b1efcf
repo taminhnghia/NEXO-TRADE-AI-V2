@@ -1,0 +1,1451 @@
+# NEXO TRADE AI V8.0 – V10.0
+## SUPER MEGA COMMERCIAL ECOSYSTEM EXTENSION
+### AUTONOMOUS TRADING INTELLIGENCE AS A SERVICE
+
+**Product:** NEXO TRADE AI  
+**Tagline:** Simple Outside. Intelligent Inside.  
+**Business Philosophy:** Intelligent Trading. Intelligent Business.
+
+**Repository:** https://github.com/taminhnghia/NEXO-TRADE-AI-V2  
+**Production:** https://nexotradeai.vercel.app/
+
+---
+
+# PART XIII – COMMERCIAL MASTER DIRECTIVE
+
+## 55. STRATEGIC BUSINESS EXPANSION
+
+Đây là phần mở rộng chính thức của NEXO TRADE AI V8.0 Ultimate Super Mega Master Prompt gồm 54 module trước đó.
+
+Giữ nguyên toàn bộ yêu cầu, chức năng, kiến trúc, tiêu chuẩn bảo mật và nguyên tắc quản trị rủi ro đã thống nhất.
+
+Mở rộng NEXO từ nền tảng giao dịch cá nhân thành hệ sinh thái công nghệ giao dịch thông minh đa thành viên, có khả năng thương mại hóa và mở rộng quốc tế.
+
+Xây dựng ba nguồn doanh thu độc lập:
+
+### REVENUE ENGINE 01 – PROPRIETARY TRADING
+
+Giao dịch bằng vốn của chủ sở hữu NEXO trong phạm vi được phép.
+
+### REVENUE ENGINE 02 – MEMBERSHIP SUBSCRIPTION
+
+Doanh thu từ phí thành viên định kỳ và các dịch vụ công nghệ được phép cung cấp.
+
+### REVENUE ENGINE 03 – PERFORMANCE FEE
+
+Doanh thu từ phí hiệu suất trên lợi nhuận đủ điều kiện của thành viên, chỉ kích hoạt khi đáp ứng đầy đủ điều kiện pháp lý và kỹ thuật.
+
+Không làm ảnh hưởng đến năng lực nghiên cứu và giao dịch của BOT hiện hữu.
+
+Trading Intelligence vẫn là tài sản công nghệ cốt lõi.
+
+## 56. COMMERCIAL DEVELOPMENT PRINCIPLES
+
+- Thiết kế sẵn kiến trúc thương mại ngay từ đầu.
+- Không viết lại hệ thống khi mở rộng thành viên.
+- Không tạo dự án hoặc repository trùng lặp.
+- Không làm mất dữ liệu giao dịch cá nhân hiện hữu.
+- Không nhận giữ hoặc gom vốn thành viên.
+- Không yêu cầu quyền rút tiền từ tài khoản giao dịch.
+- Không cam kết lợi nhuận.
+- Không quảng cáo tỷ lệ thắng thiếu kiểm chứng.
+- Không tự động kích hoạt dịch vụ tài chính chưa đủ điều kiện pháp lý.
+- Không sử dụng tiền thành viên để tài trợ hoạt động giao dịch của NEXO.
+
+Áp dụng Code First – Services Last – One-Time Setup – Go Live.
+
+---
+
+# PART XIV – MULTI-TENANT TRADING PLATFORM
+
+## 57. NEXO MULTI-TENANT ARCHITECTURE
+
+Nâng cấp kiến trúc từ Single Owner thành Multi-Tenant SaaS Platform.
+
+Mỗi thành viên có không gian giao dịch độc lập:
+
+- Member ID.
+- Workspace ID.
+- Trading Account.
+- Exchange Connection.
+- API Credentials.
+- Trading Profile.
+- Balance.
+- Positions.
+- Orders.
+- Trading History.
+- BOT Configuration.
+- Risk Configuration.
+- Strategy Preferences.
+- Performance Ledger.
+- Subscription.
+- Billing History.
+- Notification Preferences.
+
+Tách biệt tuyệt đối dữ liệu giữa các thành viên.
+
+Không cho phép truy cập chéo tài khoản, kể cả thông qua API, URL, WebSocket hoặc báo cáo.
+
+Tenant isolation phải được thực thi phía server và cơ sở dữ liệu.
+
+Tất cả dữ liệu giao dịch hiện hữu của chủ sở hữu phải được bảo toàn và chuyển vào Owner Workspace thông qua migration không phá hủy dữ liệu.
+
+## 58. NEXO ONE ID
+
+Thiết kế hệ thống định danh sẵn sàng tích hợp với hệ sinh thái NEXO ONE ID trong tương lai.
+
+Hỗ trợ:
+
+- Email Registration.
+- Secure Login.
+- Email Verification.
+- Password Recovery.
+- Multi-Factor Authentication.
+- Device Management.
+- Session Management.
+- Account Security.
+- Single Sign-On Architecture.
+
+Không tự động chia sẻ dữ liệu tài chính, API Key hoặc lịch sử giao dịch với các nền tảng khác trong hệ sinh thái.
+
+Việc liên kết tài khoản phải có sự đồng ý phù hợp của người dùng.
+
+## 59. ROLE-BASED ACCESS CONTROL
+
+Phân quyền:
+
+- Super Admin.
+- Platform Admin.
+- Finance Admin.
+- Risk Manager.
+- Strategy Researcher.
+- Compliance Officer.
+- Customer Support.
+- Member.
+- Guest.
+
+Áp dụng Least Privilege.
+
+Nhân viên hỗ trợ không được truy cập API Secret hoặc thực hiện giao dịch thay thành viên.
+
+Quyền quản trị nền tảng không mặc định bao gồm quyền giao dịch trên tài khoản khách hàng.
+
+## 60. MEMBER ONBOARDING
+
+Xây dựng quy trình đăng ký đơn giản:
+
+1. Tạo tài khoản.
+2. Xác thực email.
+3. Chọn ngôn ngữ.
+4. Chọn quốc gia cư trú.
+5. Đọc và chấp nhận điều khoản.
+6. Đánh giá mức độ phù hợp với dịch vụ.
+7. Chọn gói thành viên.
+8. Trải nghiệm Paper Trading.
+9. Kết nối tài khoản sàn nếu đủ điều kiện.
+10. Thiết lập giới hạn rủi ro.
+11. Kích hoạt chức năng được cấp quyền.
+
+Không bắt buộc thành viên kết nối sàn để sử dụng công cụ phân tích và mô phỏng.
+
+Không tự động kích hoạt BOT khi hoàn tất đăng ký.
+
+---
+
+# PART XV – MEMBERSHIP ECONOMY
+
+## 61. NEXO MEMBERSHIP ENGINE
+
+Xây dựng bốn gói thành viên có thể cấu hình động.
+
+### NEXO FREE
+
+Giá tham chiếu: 0 VND.
+
+- Basic Chart.
+- Basic Indicators.
+- Paper Trading.
+- Market Overview.
+- Limited Market Radar.
+- Limited AI Copilot.
+- Basic Trading Journal.
+
+### NEXO PRO
+
+Giá tham chiếu: 299.000 VND/tháng.
+
+- Toàn bộ quyền lợi FREE.
+- Advanced Chart.
+- Advanced Indicators.
+- Full Market Radar.
+- AI Copilot.
+- Standard BOT Simulation.
+- Strategy Analysis.
+- Advanced Reports.
+- Smart Notifications.
+
+### NEXO AI ELITE
+
+Giá tham chiếu: 599.000 VND/tháng.
+
+- Toàn bộ quyền lợi PRO.
+- Advanced BOT Simulation.
+- Multi-Strategy Engine.
+- Multi-Asset Intelligence.
+- Advanced Capital Guardian.
+- Strategy Lab.
+- Trade Replay.
+- Advanced Performance Analytics.
+- Priority Support.
+
+Phí hiệu suất tham chiếu: 15%, chỉ áp dụng nếu dịch vụ đủ điều kiện pháp lý và được kích hoạt hợp lệ.
+
+### NEXO PRIVATE
+
+Giá tham chiếu: 999.000 VND/tháng.
+
+- Toàn bộ quyền lợi AI ELITE.
+- Advanced Portfolio Intelligence.
+- Premium Strategy Research.
+- Custom Dashboard.
+- Advanced Risk Configuration.
+- Priority Research Access.
+- Premium Support.
+
+Phí hiệu suất tham chiếu: 10%, chỉ áp dụng nếu dịch vụ đủ điều kiện pháp lý và được kích hoạt hợp lệ.
+
+Các mức giá là cấu hình đề xuất ban đầu, không hardcode trong mã nguồn.
+
+Quyền sử dụng BOT giao dịch thật là quyền riêng biệt, không tự động phát sinh khi mua gói thành viên.
+
+## 62. DYNAMIC MEMBERSHIP CONFIGURATION
+
+Admin có thể quản lý:
+
+- Tên gói.
+- Giá.
+- Loại tiền.
+- Chu kỳ thanh toán.
+- Danh sách tính năng.
+- Giới hạn tài sản theo dõi.
+- Giới hạn nghiên cứu.
+- Giới hạn AI.
+- Số kết nối sàn.
+- Quyền truy cập chiến lược.
+- Phí hiệu suất.
+- Quốc gia được hỗ trợ.
+- Thời gian dùng thử.
+- Mã ưu đãi.
+- Trạng thái hoạt động.
+
+Thay đổi chính sách phải có phiên bản và ngày hiệu lực.
+
+Không tự động áp dụng hồi tố điều khoản bất lợi cho thành viên.
+
+## 63. SUBSCRIPTION LIFECYCLE
+
+Trạng thái:
+
+- FREE.
+- TRIAL.
+- ACTIVE.
+- PAYMENT_PENDING.
+- PAST_DUE.
+- GRACE_PERIOD.
+- SUSPENDED.
+- CANCELLED.
+- EXPIRED.
+
+Hỗ trợ:
+
+- Monthly Subscription.
+- Quarterly Subscription.
+- Annual Subscription.
+- Upgrade.
+- Downgrade.
+- Renewal.
+- Cancellation.
+- Refund.
+- Grace Period.
+
+Khi gói hết hạn:
+
+- Ngừng quyền mở lệnh mới thuộc dịch vụ đã hết hạn.
+- Không tự động thanh lý vị thế.
+- Không vô hiệu hóa cơ chế bảo vệ vị thế đang mở.
+- Cho phép thành viên truy cập lịch sử, xuất dữ liệu và quản lý việc đóng vị thế an toàn.
+
+## 64. FEATURE ENTITLEMENT ENGINE
+
+Xây dựng bộ máy kiểm soát quyền sử dụng theo:
+
+- Membership Plan.
+- Subscription Status.
+- User Role.
+- Country Eligibility.
+- Compliance Status.
+- Exchange Capability.
+- Risk Status.
+- Feature Flag.
+
+Không chỉ ẩn nút trên giao diện.
+
+Mọi quyền phải được xác minh phía server.
+
+---
+
+# PART XVI – BILLING & PAYMENT INTELLIGENCE
+
+## 65. NEXO BILLING ENGINE
+
+Hỗ trợ:
+
+- Subscription Billing.
+- Performance Fee Billing.
+- Invoice.
+- Receipt.
+- Discount.
+- Coupon.
+- Refund.
+- Tax Configuration.
+- Billing History.
+- Payment Reconciliation.
+
+Tách biệt sổ doanh thu nền tảng và sổ giao dịch tài chính của thành viên.
+
+Không ghi nhận khoản phí chưa thanh toán là tiền đã thu.
+
+## 66. PAYMENT GATEWAY ARCHITECTURE
+
+Ưu tiên PayOS cho thanh toán phí phần mềm tại Việt Nam nếu loại hình dịch vụ được nhà cung cấp chấp thuận.
+
+Thiết kế Payment Adapter để mở rộng các phương thức thanh toán hợp lệ khác.
+
+Hỗ trợ:
+
+- QR Payment.
+- Bank Transfer.
+- Payment Link.
+- Webhook.
+- Payment Status.
+- Idempotency.
+- Signature Verification.
+- Refund Reconciliation.
+
+Không tự động đăng ký dịch vụ trả phí.
+
+Không sử dụng cổng thanh toán cho hoạt động tài chính nằm ngoài phạm vi được nhà cung cấp cho phép.
+
+Mặc định Payment Live ở trạng thái khóa cho đến khi hoàn tất điều kiện kích hoạt.
+
+## 67. FINANCIAL LEDGER
+
+Xây dựng sổ cái tài chính có khả năng kiểm toán.
+
+Phân loại:
+
+- Subscription Revenue.
+- Performance Fee Revenue.
+- Discount.
+- Refund.
+- Tax.
+- Payment Processing Cost.
+- Outstanding Invoice.
+- Operating Cost.
+- Proprietary Trading P/L.
+
+Sử dụng kiểu dữ liệu decimal phù hợp với tiền tệ.
+
+Không sử dụng phép tính số thực thiếu kiểm soát cho các nghiệp vụ tính phí.
+
+Mọi điều chỉnh phải có lý do, thời điểm, người thực hiện và audit trail.
+
+---
+
+# PART XVII – PERFORMANCE FEE INTELLIGENCE
+
+## 68. HIGH-WATER MARK ENGINE
+
+Xây dựng cơ chế tính phí hiệu suất công bằng, minh bạch và có thể kiểm toán.
+
+Nguyên tắc:
+
+- Chỉ thu phí trên lợi nhuận mới đủ điều kiện.
+- Không thu phí trên phần lỗ vừa được phục hồi.
+- Không tính tiền nạp thêm là lợi nhuận.
+- Không tính tiền rút ra là thua lỗ.
+- Không tính lợi nhuận chưa thực hiện vào khoản phí phải thu nếu chính sách không cho phép.
+- Không thu phí hai lần trên cùng một khoản lợi nhuận.
+- Không thu phí hiệu suất khi dữ liệu đối soát chưa đầy đủ.
+
+Hỗ trợ High-Water Mark có điều chỉnh dòng tiền, phương pháp unitization hoặc phương pháp kế toán phù hợp đã được kiểm định.
+
+Định nghĩa rõ:
+
+- Opening Equity.
+- Closing Equity.
+- Deposits.
+- Withdrawals.
+- Realized P/L.
+- Unrealized P/L.
+- Trading Fees.
+- Funding Fees.
+- Other Eligible Costs.
+- Adjusted High-Water Mark.
+- Eligible Net Profit.
+- Performance Fee Rate.
+- Crystallization Period.
+- Outstanding Fee.
+- Paid Fee.
+
+Không triển khai công thức đơn giản nếu không xử lý được nạp/rút vốn giữa kỳ.
+
+## 69. PERFORMANCE FEE CALCULATION
+
+Công thức nghiệp vụ tổng quát:
+
+Performance Fee = Eligible New Net Profit × Applicable Fee Rate.
+
+Eligible New Net Profit phải được xác định sau khi:
+
+- Đối soát giao dịch.
+- Trừ các chi phí giao dịch đủ điều kiện.
+- Điều chỉnh dòng tiền.
+- Xử lý lỗ chuyển kỳ.
+- Kiểm tra High-Water Mark.
+- Áp dụng chính sách phân bổ giao dịch.
+- Kiểm tra điều khoản đang có hiệu lực.
+
+Ví dụ kiểm thử cơ bản:
+
+Vốn ban đầu: 1.000 USD.
+
+Kỳ 1:
+
+- Tài sản trước phí: 1.200 USD.
+- Lợi nhuận đủ điều kiện: 200 USD.
+- Phí hiệu suất: 15%.
+- Phí phải trả: 30 USD.
+
+Kỳ 2:
+
+- Tài sản giảm xuống 1.050 USD.
+- Phí hiệu suất: 0 USD.
+
+Kỳ 3:
+
+- Tài sản phục hồi nhưng chưa vượt High-Water Mark đã điều chỉnh.
+- Phí hiệu suất: 0 USD.
+
+Kiểm thử thêm:
+
+- Nạp vốn giữa kỳ.
+- Rút vốn giữa kỳ.
+- Nhiều lần nạp/rút.
+- Đóng một phần vị thế.
+- Lỗ kéo dài.
+- Thay đổi gói.
+- Thay đổi tỷ lệ phí.
+- Phí chưa thanh toán.
+- Phí thanh toán ngoài tài khoản giao dịch.
+- Hoàn phí.
+- Điều chỉnh giao dịch.
+- Dữ liệu đến muộn.
+- Chênh lệch tỷ giá.
+
+High-Water Mark phải phản ánh chính xác phương thức thanh toán phí thực tế.
+
+## 70. TRADE ATTRIBUTION ENGINE
+
+Phân biệt nguồn giao dịch:
+
+- NEXO BOT.
+- Manual Trade via NEXO.
+- External Manual Trade.
+- External BOT.
+- Exchange Adjustment.
+- Funding.
+- Transfer.
+- Liquidation.
+
+Chỉ tính phí trên lợi nhuận thuộc phạm vi dịch vụ đã được thành viên chấp thuận.
+
+Không mặc định toàn bộ lợi nhuận tài khoản Bitget là do NEXO tạo ra.
+
+Sử dụng Client Order ID, Strategy ID, Position ID và Execution ID để xác định nguồn giao dịch.
+
+Nếu không thể phân bổ chính xác, đưa khoản phí vào trạng thái chờ đối soát.
+
+## 71. PERFORMANCE FEE SETTLEMENT
+
+Hỗ trợ chu kỳ đối soát:
+
+- Monthly.
+- Quarterly.
+- Custom Period.
+
+Quy trình:
+
+1. Khóa kỳ đối soát.
+2. Đồng bộ dữ liệu giao dịch.
+3. Xác minh lợi nhuận đủ điều kiện.
+4. Tính phí.
+5. Tạo báo cáo chi tiết.
+6. Cho phép thành viên kiểm tra.
+7. Phát hành hóa đơn.
+8. Thanh toán qua phương thức hợp lệ.
+9. Đối soát thanh toán.
+10. Cập nhật sổ cái.
+
+Không yêu cầu quyền rút tiền từ sàn.
+
+Không tự ý chuyển tài sản của thành viên.
+
+Không tự động trích phí từ tài khoản giao dịch nếu chưa có cơ chế được phép và sự đồng ý hợp lệ.
+
+---
+
+# PART XVIII – MULTI-MEMBER AUTONOMOUS BOT
+
+## 72. NEXO BOT FLEET ARCHITECTURE
+
+Mở rộng từ một BOT cá nhân thành hệ thống quản lý nhiều BOT độc lập.
+
+Nguyên tắc:
+
+ONE MEMBER – ONE WORKSPACE – ONE ACTIVE BOT SESSION PER AUTHORIZED PROFILE.
+
+Không tạo nhiều BOT trùng lặp cho cùng một tài khoản giao dịch.
+
+Mỗi BOT có:
+
+- Member ID.
+- Workspace ID.
+- Exchange Account ID.
+- Trading Profile.
+- BOT Session ID.
+- Strategy Configuration.
+- Risk Configuration.
+- Position State.
+- Execution State.
+- Heartbeat.
+- Lease.
+- Fencing Token.
+- Audit Log.
+
+Không dùng khóa BOT toàn hệ thống khiến thành viên này chặn BOT của thành viên khác.
+
+## 73. SHARED MARKET INTELLIGENCE
+
+Dùng chung các dữ liệu không mang tính cá nhân:
+
+- Market Data.
+- Technical Indicators.
+- Market Regime.
+- Public Order Book.
+- Market Radar.
+- Research Results.
+- Approved Strategy Registry.
+
+Không dùng chung:
+
+- API Credentials.
+- Account Balance.
+- Position State.
+- Personal Risk Settings.
+- Trading History.
+- Private Execution State.
+
+Tối ưu tài nguyên bằng Shared Market Intelligence kết hợp Isolated Execution.
+
+## 74. PERSONALIZED BOT INTELLIGENCE
+
+Mỗi thành viên có cấu hình phù hợp với:
+
+- Vốn.
+- Giới hạn rủi ro.
+- Tài sản được phép.
+- Kinh nghiệm.
+- Đòn bẩy được phép.
+- Số vị thế tối đa.
+- Giới hạn thua lỗ.
+- Giới hạn drawdown.
+- Chiến lược đủ điều kiện.
+
+Các chế độ nghiên cứu:
+
+- Capital Protection.
+- Balanced.
+- Active Trading.
+- Advanced Custom.
+
+Không mặc định mức rủi ro cao hơn cho gói thành viên đắt tiền hơn.
+
+Không coi phí thành viên cao là cơ sở để cam kết lợi nhuận cao hơn.
+
+## 75. CENTRAL STRATEGY DISTRIBUTION
+
+Xây dựng kho chiến lược dùng chung.
+
+Mỗi chiến lược có:
+
+- Strategy ID.
+- Version.
+- Validation Status.
+- Approved Environments.
+- Supported Assets.
+- Supported Timeframes.
+- Risk Requirements.
+- Performance Evidence.
+- Activation Status.
+
+Cho phép phân phối phiên bản chiến lược đã được phê duyệt.
+
+Hỗ trợ:
+
+- Version Pinning.
+- Gradual Rollout.
+- Shadow Testing.
+- Canary Testing.
+- Rollback.
+- Emergency Disable.
+
+Không triển khai chiến lược chưa kiểm định đồng loạt lên tài khoản thành viên.
+
+## 76. FAIR EXECUTION & CAPACITY MANAGEMENT
+
+Bảo đảm nguyên tắc thực thi công bằng.
+
+- Không ưu tiên giao dịch vốn chủ sở hữu trước thành viên nhằm hưởng lợi từ tín hiệu chung.
+- Không sử dụng dữ liệu lệnh riêng tư của thành viên để giao dịch cho chủ sở hữu.
+- Kiểm soát ảnh hưởng thị trường khi nhiều BOT cùng phát tín hiệu.
+- Đánh giá thanh khoản và năng lực thực thi theo quy mô.
+- Giới hạn số BOT hoạt động theo khả năng hạ tầng.
+- Phân bổ giới hạn API hợp lý.
+- Phát hiện xung đột lợi ích.
+- Ghi nhật ký thứ tự và thời điểm thực thi.
+
+Không tuyên bố hỗ trợ số lượng thành viên vượt quá khả năng đã kiểm thử.
+
+---
+
+# PART XIX – MEMBER EXPERIENCE
+
+## 77. MEMBER COMMAND CENTER
+
+Trang tổng quan thành viên:
+
+- Tổng tài sản.
+- Vốn tham chiếu.
+- Lãi/lỗ hôm nay.
+- Lãi/lỗ tích lũy.
+- Lợi nhuận sau phí.
+- Drawdown.
+- BOT Status.
+- Risk Status.
+- Exchange Status.
+- Positions.
+- Trading History.
+- Membership Status.
+- Subscription Fee.
+- Performance Fee.
+- Next Billing Date.
+
+Tối ưu hiển thị trong một khung màn hình trên Desktop.
+
+Mobile First, thao tác đơn giản.
+
+## 78. PERSONAL PERFORMANCE REPORT
+
+Báo cáo:
+
+- Daily.
+- Weekly.
+- Monthly.
+- Quarterly.
+- Annual.
+
+Phân tích:
+
+- Gross Profit.
+- Net Profit.
+- Trading Fees.
+- Funding.
+- Subscription Cost.
+- Performance Fee.
+- Net Member Benefit.
+- Drawdown.
+- Strategy Performance.
+- Risk Exposure.
+
+Phân biệt rõ lợi nhuận giao dịch và lợi ích ròng sau chi phí sử dụng NEXO.
+
+## 79. MEMBER TRANSPARENCY CENTER
+
+Cho phép thành viên xem:
+
+- Vì sao BOT mở lệnh.
+- Vì sao BOT không mở lệnh.
+- Vì sao BOT đóng lệnh.
+- Chiến lược đang sử dụng.
+- Phiên bản chiến lược.
+- Rủi ro hiện tại.
+- Chi phí giao dịch.
+- Cách tính phí hiệu suất.
+- Lịch sử thay đổi cấu hình.
+- Lịch sử thanh toán.
+
+Không che giấu giao dịch thua lỗ.
+
+Không xóa lịch sử để cải thiện số liệu hiệu suất.
+
+## 80. MEMBER SUPPORT CENTER
+
+Tích hợp:
+
+- Help Center.
+- Knowledge Base.
+- FAQ.
+- AI Support.
+- Support Ticket.
+- Issue Tracking.
+- Billing Dispute.
+- Account Recovery.
+- Exchange Connection Guide.
+- Risk Education.
+
+AI Support không được yêu cầu thành viên gửi API Secret, mật khẩu hoặc OTP qua hội thoại.
+
+---
+
+# PART XX – NEXO BUSINESS ADMIN
+
+## 81. SUPER ADMIN COMMAND CENTER
+
+Xây dựng khu vực quản trị doanh nghiệp độc lập với giao diện giao dịch.
+
+Điều hướng:
+
+1. Tổng quan doanh nghiệp.
+2. Thành viên.
+3. Gói dịch vụ.
+4. BOT Fleet.
+5. Chiến lược.
+6. Hiệu suất.
+7. Doanh thu.
+8. Thanh toán.
+9. Quản trị rủi ro.
+10. Hỗ trợ khách hàng.
+11. Marketing.
+12. Tuân thủ.
+13. Hạ tầng.
+14. Cài đặt.
+
+## 82. BUSINESS INTELLIGENCE DASHBOARD
+
+Hiển thị:
+
+- Total Members.
+- Active Members.
+- Paid Members.
+- New Registrations.
+- Conversion Rate.
+- Active Subscriptions.
+- Monthly Recurring Revenue.
+- Annual Recurring Revenue.
+- Subscription Revenue.
+- Performance Fee Revenue.
+- Outstanding Invoices.
+- Refunds.
+- Churn Rate.
+- Retention Rate.
+- Average Revenue Per User.
+- Operating Cost.
+- Gross Margin.
+- Net Business Profit.
+
+Tách riêng kết quả giao dịch vốn của chủ sở hữu.
+
+Không cộng doanh thu với vốn giao dịch để tạo số liệu lợi nhuận sai lệch.
+
+## 83. BOT FLEET MONITORING
+
+Theo dõi:
+
+- Total BOT Sessions.
+- Active BOT Sessions.
+- Paused BOT Sessions.
+- Risk Locked.
+- Exchange Errors.
+- Execution Errors.
+- Average Latency.
+- Data Freshness.
+- API Usage.
+- Runtime Capacity.
+- Database Health.
+- Incident Status.
+
+Cho phép ngừng mở lệnh mới theo:
+
+- Thành viên.
+- Tài khoản.
+- Tài sản.
+- Chiến lược.
+- Môi trường.
+- Toàn hệ thống.
+
+Mọi thao tác quản trị phải có audit trail và không mặc định thanh lý vị thế thành viên.
+
+## 84. PLATFORM RISK SUPERVISION
+
+Theo dõi rủi ro hệ thống:
+
+- Tổng mức tiếp xúc thị trường.
+- Tập trung tài sản.
+- Tập trung chiến lược.
+- Tập trung sàn.
+- Số BOT đồng thời.
+- API Rate Limit.
+- Execution Capacity.
+- Infrastructure Failure.
+- Strategy Drift.
+- Security Incident.
+
+Chỉ hiển thị dữ liệu cá nhân cho vai trò được cấp quyền và có mục đích nghiệp vụ hợp lệ.
+
+## 85. REVENUE FORECAST SIMULATOR
+
+Xây dựng công cụ mô phỏng doanh thu:
+
+Đầu vào:
+
+- Số thành viên.
+- Tỷ lệ chuyển đổi trả phí.
+- Giá trung bình.
+- Tỷ lệ gia hạn.
+- Churn.
+- Vốn giao dịch tham chiếu.
+- Lợi nhuận giả định đủ điều kiện.
+- Tỷ lệ thành viên đủ điều kiện tính phí.
+- Performance Fee Rate.
+- Chi phí vận hành.
+- Marketing Cost.
+- Payment Cost.
+- Tax Assumptions.
+
+Đầu ra:
+
+- Subscription Revenue.
+- Performance Fee Revenue.
+- Total Revenue.
+- Operating Cost.
+- Estimated Business Profit.
+- Break-even Point.
+- Scenario Comparison.
+
+Hỗ trợ kịch bản bất lợi, cơ sở và thuận lợi.
+
+Không mặc định lợi nhuận giao dịch dương.
+
+Không trình bày mô phỏng doanh thu như cam kết tài chính.
+
+---
+
+# PART XXI – GROWTH & COMMERCIAL EXPERIENCE
+
+## 86. NEXO PUBLIC WEBSITE
+
+Xây dựng website giới thiệu thương hiệu NEXO chuyên nghiệp.
+
+Trang:
+
+- Home.
+- Product.
+- Trading Intelligence.
+- AI BOT.
+- Strategy Research.
+- Capital Guardian.
+- Pricing.
+- Performance Transparency.
+- Help Center.
+- About.
+- Contact.
+- Terms.
+- Privacy.
+- Risk Disclosure.
+
+Thiết kế Premium Fintech, tối ưu SEO và Mobile First.
+
+Không sử dụng nội dung quảng cáo làm giàu nhanh.
+
+Không quảng cáo lợi nhuận cố định hoặc không có rủi ro.
+
+## 87. PERFORMANCE TRANSPARENCY PAGE
+
+Công bố kết quả có thể kiểm chứng:
+
+- Historical Performance.
+- Net Return.
+- Drawdown.
+- Trading Costs.
+- Sample Size.
+- Strategy Version.
+- Testing Period.
+- Data Source.
+- Testing Methodology.
+
+Phân biệt rõ:
+
+- Backtest.
+- Out-of-sample.
+- Paper Trading.
+- Exchange Demo.
+- Real Trading.
+
+Không trộn các nhóm kết quả để tạo thành một đường lợi nhuận gây hiểu nhầm.
+
+Không chỉ chọn các giai đoạn có lợi nhuận tốt để công bố.
+
+## 88. NEXO REFERRAL PROGRAM
+
+Thiết kế chương trình giới thiệu thành viên một cấp.
+
+Có thể hỗ trợ:
+
+- Referral Code.
+- Referral Link.
+- Subscription Discount.
+- Referral Reward.
+- Referral Dashboard.
+- Fraud Detection.
+
+Chỉ áp dụng trên doanh thu dịch vụ phần mềm đủ điều kiện.
+
+Không trả thưởng dựa trên tiền nạp, vốn giao dịch, đòn bẩy, số lượng lệnh hoặc khoản lỗ của người được giới thiệu.
+
+Không xây dựng mô hình đa cấp.
+
+Không kích hoạt chương trình nếu chưa đáp ứng điều kiện pháp lý.
+
+## 89. MARKETING AUTOMATION
+
+Hỗ trợ:
+
+- Welcome Email.
+- Product Education.
+- Trial Reminder.
+- Subscription Reminder.
+- Renewal Notification.
+- Feature Announcement.
+- Customer Feedback.
+- Retention Campaign.
+
+Cho phép thành viên quản lý đồng ý nhận thông tin tiếp thị.
+
+Không sử dụng dữ liệu tài chính cá nhân để nhắm quảng cáo khi chưa có sự đồng ý phù hợp.
+
+---
+
+# PART XXII – GLOBAL EXPANSION
+
+## 90. INTERNATIONALIZATION
+
+Thiết kế sẵn kiến trúc hỗ trợ:
+
+- Tiếng Việt.
+- English.
+- 中文.
+- 日本語.
+- 한국어.
+- Español.
+
+Ưu tiên hoàn thiện Tiếng Việt và English trước.
+
+Mỗi ngôn ngữ phải đồng nhất toàn bộ giao diện.
+
+Không dịch mã hợp đồng hoặc dữ liệu giao dịch theo cách làm sai ý nghĩa.
+
+## 91. MULTI-CURRENCY BILLING
+
+Hỗ trợ cấu hình:
+
+- VND.
+- USD.
+- EUR.
+- JPY.
+- KRW.
+- Các loại tiền hợp lệ khác.
+
+Phân biệt:
+
+- Trading Currency.
+- Settlement Currency.
+- Billing Currency.
+- Reporting Currency.
+
+Lưu tỷ giá, nguồn tỷ giá và thời điểm quy đổi.
+
+Không sử dụng tỷ giá giả để tính hóa đơn.
+
+## 92. MULTI-EXCHANGE ARCHITECTURE
+
+Bitget là sàn tích hợp ưu tiên.
+
+Thiết kế Exchange Adapter có khả năng mở rộng sang các sàn khác trong tương lai nếu đủ điều kiện.
+
+Chuẩn hóa:
+
+- Account.
+- Balance.
+- Position.
+- Order.
+- Fill.
+- Fee.
+- Funding.
+- Market Data.
+- Capability.
+- Authentication.
+- Reconciliation.
+
+Không mặc định các sàn có cùng cấu trúc API hoặc cùng quyền giao dịch.
+
+Không kích hoạt kết nối sàn mới chỉ vì giao diện đã có logo hoặc nút kết nối.
+
+---
+
+# PART XXIII – LEGAL, COMPLIANCE & TRUST
+
+## 93. COMPLIANCE BY DESIGN
+
+Thiết kế bộ máy kiểm soát điều kiện hoạt động theo quốc gia.
+
+Quản lý:
+
+- Country Eligibility.
+- Product Eligibility.
+- Member Eligibility.
+- Exchange Eligibility.
+- Regulatory Requirements.
+- Licensing Status.
+- Tax Requirements.
+- Payment Provider Restrictions.
+- Terms Acceptance.
+- Risk Disclosure Acceptance.
+
+Không giả định dịch vụ BOT giao dịch tự động hoặc thu phí hiệu suất là dịch vụ phần mềm thông thường tại mọi quốc gia.
+
+Không giả định việc không giữ tiền khách hàng sẽ loại bỏ nghĩa vụ pháp lý.
+
+Chỉ kích hoạt chức năng sau khi có đánh giá pháp lý phù hợp.
+
+## 94. CUSTOMER PROTECTION
+
+Bắt buộc:
+
+- Cảnh báo rủi ro.
+- Cảnh báo đòn bẩy.
+- Cảnh báo thanh lý.
+- Giải thích phí.
+- Giải thích giới hạn BOT.
+- Quyền dừng BOT.
+- Quyền ngắt kết nối sàn.
+- Quyền hủy gia hạn.
+- Quyền xuất dữ liệu.
+- Cơ chế khiếu nại.
+- Cơ chế xử lý sự cố.
+
+Không tạo giao diện gây áp lực nạp thêm tiền hoặc tăng mức rủi ro.
+
+Không sử dụng thông báo thúc đẩy thành viên giao dịch để gỡ lỗ.
+
+## 95. LEGAL DOCUMENT MANAGEMENT
+
+Chuẩn bị cấu trúc tài liệu:
+
+- Terms of Service.
+- Privacy Policy.
+- Risk Disclosure.
+- Subscription Agreement.
+- Performance Fee Agreement.
+- Refund Policy.
+- Acceptable Use Policy.
+- Conflict of Interest Policy.
+- Data Processing Policy.
+- Incident Response Policy.
+
+Quản lý phiên bản, ngày hiệu lực và lịch sử chấp thuận.
+
+Nội dung phải được rà soát pháp lý trước khi áp dụng thương mại.
+
+## 96. COMMERCIAL FEATURE FLAGS
+
+Thiết lập các khóa chức năng mặc định:
+
+COMMERCIAL_ENABLED=false
+
+PUBLIC_REGISTRATION_ENABLED=false
+
+SUBSCRIPTION_BILLING_ENABLED=false
+
+PERFORMANCE_FEE_ENABLED=false
+
+MEMBER_LIVE_TRADING_ENABLED=false
+
+LIVE_TRADING_ENABLED=false
+
+PAPER_ONLY=true
+
+REFERRAL_ENABLED=false
+
+Mọi khóa phải được thực thi phía server.
+
+Không chỉ kiểm soát bằng frontend.
+
+Không tự động thay đổi các khóa này khi deploy phiên bản mới.
+
+---
+
+# PART XXIV – SCALABILITY & INFRASTRUCTURE
+
+## 97. SCALABLE ARCHITECTURE
+
+Thiết kế hướng tới khả năng mở rộng theo từng cấp:
+
+- 1 thành viên nội bộ.
+- 100 thành viên.
+- 1.000 thành viên.
+- 10.000 thành viên.
+- 100.000 thành viên.
+
+Đây là các mốc thiết kế và kiểm thử năng lực, không phải tuyên bố hệ thống hiện tại đã đáp ứng.
+
+Tách các lớp:
+
+- Frontend.
+- Authentication.
+- Market Data.
+- Strategy Research.
+- Signal Engine.
+- Risk Engine.
+- Execution Engine.
+- BOT Scheduler.
+- Billing.
+- Analytics.
+- Notification.
+- Database.
+
+Ưu tiên Modular Monolith trước khi phát sinh nhu cầu tách dịch vụ.
+
+## 98. RESOURCE OPTIMIZATION
+
+Tận dụng:
+
+- GitHub hiện hữu.
+- Vercel hiện hữu.
+- Neon PostgreSQL hiện hữu.
+- Bitget API hiện hữu.
+- PWA hiện hữu.
+
+Tối ưu:
+
+- Shared Market Data.
+- Batch Processing.
+- Request Deduplication.
+- Connection Pooling.
+- Database Index.
+- Query Optimization.
+- Caching.
+- Rate Limiting.
+- Job Scheduling.
+
+Không chạy toàn bộ nghiên cứu định lượng riêng cho từng thành viên nếu có thể tái sử dụng kết quả hợp lệ.
+
+Không tự động mua dịch vụ.
+
+## 99. RUNTIME CAPACITY VALIDATION
+
+Đánh giá khả năng thực tế của hạ tầng:
+
+- Concurrent Members.
+- Concurrent BOT Sessions.
+- API Requests.
+- WebSocket Connections.
+- Database Connections.
+- Execution Latency.
+- Scheduler Frequency.
+- Background Processing.
+- Storage Growth.
+- Operating Cost.
+
+Không sử dụng Vercel Cron như một worker liên tục nếu gói dịch vụ không hỗ trợ.
+
+Không tuyên bố BOT hoạt động 24/7 khi chưa có runtime phù hợp.
+
+Xây dựng Capacity Gate để giới hạn đăng ký và kích hoạt BOT theo năng lực thực tế.
+
+## 100. DISASTER RECOVERY
+
+Xây dựng:
+
+- Backup Strategy.
+- Restore Procedure.
+- Database Recovery.
+- Exchange Reconciliation.
+- BOT Recovery.
+- Incident Management.
+- Security Incident Response.
+- Audit Log Preservation.
+- Rollback Strategy.
+
+Kiểm tra khả năng backup thực tế của gói Neon hiện hữu.
+
+Không tuyên bố đã có backup tự động nếu chưa xác minh.
+
+---
+
+# PART XXV – COMMERCIAL EXECUTION ROADMAP
+
+## 101. V8.0 – AUTONOMOUS TRADING INTELLIGENCE
+
+Hoàn thiện 54 module của Master Prompt trước.
+
+Trọng tâm:
+
+- Trading Intelligence.
+- Autonomous BOT.
+- Strategy Research.
+- Capital Guardian.
+- Execution Reliability.
+- Premium Trading Experience.
+
+Không làm chậm việc hoàn thiện BOT vì các chức năng thương mại.
+
+## 102. V8.5 – VERIFIED TRADING PERFORMANCE
+
+Tập trung kiểm chứng:
+
+- Backtest.
+- Walk-forward.
+- Out-of-sample.
+- Paper Trading.
+- Exchange Demo.
+- Strategy Stability.
+- Execution Reliability.
+- Drawdown.
+- Net Profit After Costs.
+- Operational Reliability.
+
+Không thương mại hóa năng lực tạo lợi nhuận chưa được chứng minh.
+
+## 103. V9.0 – MEMBERSHIP PLATFORM
+
+Hoàn thiện:
+
+- Multi-Tenant.
+- NEXO ONE ID readiness.
+- Registration.
+- Membership.
+- Subscription.
+- Billing.
+- Member Dashboard.
+- Admin Dashboard.
+- Support Center.
+- Public Website.
+
+Chỉ mở dịch vụ phần mềm và phân tích đủ điều kiện.
+
+Giữ khóa giao dịch thật cho thành viên và phí hiệu suất.
+
+## 104. V9.5 – PERFORMANCE ECONOMY
+
+Hoàn thiện kỹ thuật:
+
+- High-Water Mark.
+- Performance Ledger.
+- Trade Attribution.
+- Fee Calculation.
+- Settlement.
+- Invoice.
+- Reconciliation.
+- Compliance Gate.
+
+Chạy thử bằng dữ liệu kiểm thử và mô phỏng.
+
+Không thu phí hiệu suất thật trước khi đủ điều kiện.
+
+## 105. V10.0 – GLOBAL COMMERCIAL ECOSYSTEM
+
+Mục tiêu dài hạn:
+
+- Autonomous Trading Intelligence.
+- Multi-Member SaaS.
+- Subscription Economy.
+- Performance Economy.
+- Global Market Intelligence.
+- Multi-Language.
+- Multi-Currency.
+- Multi-Exchange Architecture.
+- Enterprise Administration.
+
+Mở rộng từng thị trường theo điều kiện pháp lý và năng lực vận hành đã xác minh.
+
+---
+
+# PART XXVI – ACCEPTANCE & FINAL DELIVERY
+
+## 106. COMMERCIAL TESTING
+
+Bắt buộc kiểm thử:
+
+- Registration.
+- Authentication.
+- Tenant Isolation.
+- Role-based Access.
+- Subscription.
+- Upgrade/Downgrade.
+- Cancellation.
+- Payment Webhook.
+- Duplicate Payment.
+- Refund.
+- Invoice.
+- High-Water Mark.
+- Deposits/Withdrawals.
+- Performance Fee.
+- Trade Attribution.
+- Multiple BOT Sessions.
+- Cross-Tenant Access Attempt.
+- API Credential Isolation.
+- Country Restriction.
+- Feature Entitlement.
+- Commercial Feature Flags.
+- Database Migration.
+- Load Testing.
+- Recovery.
+
+Kiểm tra không có khả năng:
+
+- Thành viên xem dữ liệu của người khác.
+- Admin truy cập API Secret trái quyền.
+- BOT giao dịch sai tài khoản.
+- Tính phí trùng.
+- Thu phí trên lợi nhuận chưa đủ điều kiện.
+- Tự kích hoạt giao dịch thật.
+- Vượt giới hạn rủi ro.
+- Vượt giới hạn hạ tầng.
+
+## 107. PRODUCTION DELIVERY
+
+Thực hiện trên repository hiện hữu.
+
+- Đồng bộ main.
+- Rà soát baseline.
+- Triển khai theo nhóm nghiệp vụ.
+- Migration không phá hủy.
+- Unit Test.
+- Integration Test.
+- Regression Test.
+- Security Test.
+- Build.
+- GitHub Actions.
+- Vercel Production Deployment.
+- Post-deployment Verification.
+
+Có thể triển khai kiến trúc thương mại lên Production trong trạng thái khóa chức năng.
+
+Không đồng nghĩa với mở đăng ký công khai, thu tiền hoặc giao dịch thật.
+
+## 108. FINAL BUSINESS DELIVERY REPORT
+
+Báo cáo:
+
+- Product Version.
+- Commit SHA.
+- GitHub Actions.
+- Vercel Deployment.
+- Trading Engine Status.
+- Strategy Research Status.
+- Capital Guardian Status.
+- BOT Runtime Status.
+- Multi-Tenant Status.
+- Membership Status.
+- Billing Status.
+- Performance Fee Status.
+- Security Status.
+- Compliance Status.
+- Infrastructure Capacity.
+- Verified Trading Results.
+- Completed Features.
+- Pending Features.
+- Commercial Activation Requirements.
+- Operating Cost Estimate.
+- Known Limitations.
+
+Không báo cáo hoàn thành nếu chưa có bằng chứng.
+
+## 109. NEXO MASTER WHITEPAPER EXTENSION
+
+Mở rộng Whitepaper V8.0 thành NEXO Trade AI V10.0 Business & Technology Whitepaper.
+
+Bao gồm:
+
+- Vision.
+- Autonomous Trading Intelligence.
+- Quantitative Research.
+- Multi-Agent Architecture.
+- Capital Guardian.
+- Execution Reliability.
+- Membership Economy.
+- Subscription Business Model.
+- Performance Fee Model.
+- High-Water Mark.
+- Multi-Tenant Architecture.
+- Business Administration.
+- Customer Protection.
+- Regulatory Considerations.
+- Global Expansion.
+- Infrastructure Scalability.
+- Financial Sustainability.
+- Risk Disclosure.
+- Commercial Roadmap.
+
+Phân biệt rõ tính năng đã triển khai, đang nghiên cứu và định hướng tương lai.
+
+## 110. FINAL MASTER COMMAND
+
+NEXO phải phát triển đồng thời hai năng lực cốt lõi:
+
+### TECHNOLOGY INTELLIGENCE
+
+Chủ động nghiên cứu, phát hiện cơ hội, giao dịch có kỷ luật, quản lý rủi ro và cải thiện hiệu quả dựa trên bằng chứng.
+
+### BUSINESS INTELLIGENCE
+
+Xây dựng doanh nghiệp công nghệ có doanh thu định kỳ, quản trị minh bạch, khả năng mở rộng và cung cấp giá trị thực tế cho thành viên.
+
+Không hy sinh chất lượng giao dịch để tăng doanh thu.
+
+Không tăng rủi ro để tăng phí hiệu suất.
+
+Không giao dịch quá mức để tạo doanh thu.
+
+Không thương mại hóa lời hứa lợi nhuận.
+
+Hoàn thiện kiến trúc của toàn bộ 110 module trong hai Master Prompt theo một chương trình thống nhất.
+
+Không yêu cầu chủ dự án gửi lại từng Phase.
+
+Ưu tiên triển khai năng lực giao dịch, kiểm chứng BOT, bảo vệ vốn và nền tảng kỹ thuật trước.
+
+Các chức năng thương mại được thiết kế sẵn nhưng chỉ kích hoạt khi đủ điều kiện.
+
+**NEXO TRADE AI**
+
+**AUTONOMOUS TRADING INTELLIGENCE AS A SERVICE**
+
+**RESEARCH. ADAPT. TRADE. PROTECT. IMPROVE. SCALE.**
+
+**SIMPLE OUTSIDE. INTELLIGENT INSIDE.**
+
+**INTELLIGENT TRADING. INTELLIGENT BUSINESS.**
+
+CONTINUE IMPLEMENTATION FROM THE PREVIOUS MASTER PROMPT WITHOUT RESETTING THE EXISTING PROJECT.
